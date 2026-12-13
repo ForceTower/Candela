@@ -1,0 +1,4 @@
+{"MediaContainer":{"size":3,"allowSync":false,"title1":"Plex Library","Directory":[
+{"allowSync":true,"art":"/:/resources/movie-fanart.jpg","key":"1","type":"movie","title":"Movies","agent":"tv.plex.agents.movie","scanner":"Plex Movie","language":"en-US","uuid":"aaaa","updatedAt":1700000000},
+{"allowSync":true,"key":"3","type":"show","title":"Anime","agent":"tv.plex.agents.series","uuid":"bbbb"},
+{"allowSync":true,"key":"2","type":"show","title":"TV Shows","agent":"tv.plex.agents.series","uuid":"cccc"}]}}

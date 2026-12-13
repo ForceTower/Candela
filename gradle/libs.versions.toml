@@ -3,7 +3,7 @@ agp = "9.4.1"
 kotlin = "2.4.20"
 kotlinx-coroutines = "1.11.0"
 kotlinx-serialization = "1.11.0"
-okhttp = "5.1.0"
+okhttp = "5.5.1"
 
 # Media3 is pinned to the 1.9 line because the prebuilt FFmpeg decoder
 # (org.jellyfin.media3:media3-ffmpeg-decoder) is compiled against it. Moving to a newer
