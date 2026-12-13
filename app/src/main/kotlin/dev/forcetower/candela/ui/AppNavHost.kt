@@ -1,0 +1,118 @@
+package dev.forcetower.candela.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import dev.forcetower.candela.appContainer
+import dev.forcetower.candela.data.SessionState
+import dev.forcetower.candela.plex.PlexMetadata
+import dev.forcetower.candela.plex.PlexServerClient
+import dev.forcetower.candela.ui.components.LoadingState
+import dev.forcetower.candela.ui.detail.DetailScreen
+import dev.forcetower.candela.ui.detail.DetailViewModel
+import dev.forcetower.candela.ui.home.HomeScreen
+import dev.forcetower.candela.ui.home.HomeViewModel
+import dev.forcetower.candela.ui.library.LibraryScreen
+import dev.forcetower.candela.ui.library.LibraryViewModel
+import dev.forcetower.candela.ui.servers.ServerPickerScreen
+import dev.forcetower.candela.ui.settings.SettingsScreen
+import dev.forcetower.candela.ui.show.ShowScreen
+import dev.forcetower.candela.ui.show.ShowViewModel
+import dev.forcetower.candela.ui.signin.SignInScreen
+import kotlinx.serialization.Serializable
+
+sealed interface Route : NavKey {
+    @Serializable data object Home : Route
+
+    @Serializable data class Library(val sectionKey: String, val title: String) : Route
+
+    @Serializable data class Show(val ratingKey: String) : Route
+
+    @Serializable data class Detail(val ratingKey: String) : Route
+
+    @Serializable data object Settings : Route
+}
+
+@Composable
+fun AppRoot() {
+    val session = LocalContext.current.appContainer.session
+    val state by session.state.collectAsStateWithLifecycle()
+    when (val s = state) {
+        SessionState.Loading -> LoadingState()
+        SessionState.SignedOut -> SignInScreen()
+        is SessionState.ChoosingServer -> ServerPickerScreen()
+        // A new server gets a fresh back stack.
+        is SessionState.Ready -> key(s.server.connection.baseUrl, s.server.connection.machineIdentifier) {
+            CompositionLocalProvider(LocalServer provides s.server) { LibraryNavHost(s.server) }
+        }
+    }
+}
+
+@Composable
+private fun LibraryNavHost(server: PlexServerClient) {
+    val backStack = rememberNavBackStack(Route.Home)
+
+    fun back() {
+        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+    }
+
+    fun open(item: PlexMetadata) {
+        backStack.add(
+            when (item.type) {
+                "show" -> Route.Show(item.ratingKey)
+                "season" -> Route.Show(item.parentRatingKey ?: item.ratingKey)
+                else -> Route.Detail(item.ratingKey)
+            },
+        )
+    }
+
+    NavDisplay(
+        backStack = backStack,
+        onBack = { back() },
+        entryDecorators = listOf(
+            rememberSaveableStateHolderNavEntryDecorator(),
+            rememberViewModelStoreNavEntryDecorator(),
+        ),
+        entryProvider = entryProvider {
+            entry<Route.Home> {
+                HomeScreen(
+                    vm = containerViewModel { HomeViewModel(server) },
+                    onOpenItem = ::open,
+                    onOpenLibrary = { backStack.add(Route.Library(it.key, it.title)) },
+                    onOpenSettings = { backStack.add(Route.Settings) },
+                )
+            }
+            entry<Route.Library> { route ->
+                LibraryScreen(
+                    title = route.title,
+                    vm = containerViewModel(key = "library-${route.sectionKey}") { LibraryViewModel(server, route.sectionKey) },
+                    onOpenItem = ::open,
+                    onBack = { back() },
+                )
+            }
+            entry<Route.Show> { route ->
+                ShowScreen(
+                    vm = containerViewModel(key = "show-${route.ratingKey}") { ShowViewModel(server, route.ratingKey) },
+                    onOpenEpisode = { backStack.add(Route.Detail(it.ratingKey)) },
+                    onBack = { back() },
+                )
+            }
+            entry<Route.Detail> { route ->
+                DetailScreen(
+                    vm = containerViewModel(key = "detail-${route.ratingKey}") { DetailViewModel(server, route.ratingKey) },
+                    onBack = { back() },
+                )
+            }
+            entry<Route.Settings> { SettingsScreen(onBack = { back() }) }
+        },
+    )
+}

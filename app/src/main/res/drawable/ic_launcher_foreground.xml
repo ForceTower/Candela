@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A flame-shaped lens: candela, the unit of luminous intensity. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFF5A623"
+        android:pathData="M54,26C54,26 72,44 72,60A18,18 0,0 1,36 60C36,44 54,26 54,26Z" />
+    <path
+        android:fillColor="#FFFFE2A8"
+        android:pathData="M54,46C54,46 63,55 63,63A9,9 0,0 1,45 63C45,55 54,46 54,46Z" />
+    <path
+        android:fillColor="#FFF5A623"
+        android:pathData="M42,82h24v4h-24z" />
+</vector>
