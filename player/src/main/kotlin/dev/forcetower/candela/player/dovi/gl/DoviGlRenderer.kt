@@ -224,7 +224,10 @@ class DoviGlRenderer(private val timeline: DoviFrameTimeline) {
             val output = pendingOutput ?: return
             if (!output.isValid) return
             createWindowSurface(output)
-            if (windowSurface == EGL14.EGL_NO_SURFACE) return
+            if (windowSurface == EGL14.EGL_NO_SURFACE) {
+                pendingOutput = null // Don't retry every frame; wait for a new surface.
+                return
+            }
         }
         val timestampNs = surfaceTexture.timestamp
         val params = timeline.paramsForBuffer(timestampNs)

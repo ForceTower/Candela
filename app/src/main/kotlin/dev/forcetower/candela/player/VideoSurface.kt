@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,25 +52,30 @@ fun VideoSurface(player: CandelaPlayer, controlsVisible: Boolean, modifier: Modi
 
     Box(modifier, contentAlignment = Alignment.Center) {
         Box(Modifier.aspectRatio(aspect)) {
-            AndroidView(
-                factory = { context ->
-                    SurfaceView(context).apply {
-                        keepScreenOn = true
-                        holder.addCallback(object : SurfaceHolder.Callback {
-                            override fun surfaceCreated(holder: SurfaceHolder) = Unit
+            // A new SurfaceView per route: a surface the decoder rendered into can't be reused
+            // by the Dolby Vision GPU path.
+            val reshaping by player.videoOutput.reshapingState.collectAsState()
+            key(reshaping) {
+                AndroidView(
+                    factory = { context ->
+                        SurfaceView(context).apply {
+                            keepScreenOn = true
+                            holder.addCallback(object : SurfaceHolder.Callback {
+                                override fun surfaceCreated(holder: SurfaceHolder) = Unit
 
-                            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                                player.videoOutput.setDisplaySurface(holder.surface, width, height)
-                            }
+                                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                                    player.videoOutput.setDisplaySurface(holder.surface, width, height)
+                                }
 
-                            override fun surfaceDestroyed(holder: SurfaceHolder) {
-                                player.videoOutput.setDisplaySurface(null, 0, 0)
-                            }
-                        })
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+                                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                    player.videoOutput.clearDisplaySurface(holder.surface)
+                                }
+                            })
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             AndroidView(
                 factory = { context ->
                     SubtitleView(context).apply {
