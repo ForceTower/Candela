@@ -6,6 +6,7 @@ import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import dev.forcetower.candela.dovi.DoviReshapeParams
 import java.util.concurrent.ConcurrentSkipListMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 
 /**
  * Connects Dolby Vision reshaping parameters to the frames the GL renderer receives.
@@ -36,6 +37,19 @@ class DoviFrameTimeline : VideoFrameMetadataListener {
     /** Lookups with no parameters for the frame: the previous frame's were reused (or none). */
     val unmatchedFrames = AtomicLong()
 
+    // Frame rate from the presentation times of rendered frames (the format often has none).
+    private val frameDeltas = LongArray(RATE_WINDOW)
+    private var deltaCount = 0
+    private var deltaIndex = 0
+    private var lastPresentationUs = Long.MIN_VALUE
+
+    /** Estimated content frame rate (0 until known). */
+    @Volatile var frameRate = 0f
+        private set
+
+    /** Called (on the playback thread) when [frameRate] changes. */
+    @Volatile var onFrameRateChanged: ((Float) -> Unit)? = null
+
     fun put(timeUs: Long, params: DoviReshapeParams) {
         val previous = lastPut
         val shared = if (previous != null && previous.sameReshaping(params)) previous else params
@@ -52,6 +66,7 @@ class DoviFrameTimeline : VideoFrameMetadataListener {
         mediaFormat: MediaFormat?,
     ) {
         timeUsByReleaseNs[releaseTimeNs] = presentationTimeUs
+        estimateFrameRate(presentationTimeUs)
         // Keep a little history for frames the GL thread hasn't picked up yet.
         paramsByTimeUs.headMap(presentationTimeUs - KEEP_BEHIND_US).clear()
     }
@@ -73,7 +88,36 @@ class DoviFrameTimeline : VideoFrameMetadataListener {
         return params
     }
 
+    private fun estimateFrameRate(presentationTimeUs: Long) {
+        val last = lastPresentationUs
+        lastPresentationUs = presentationTimeUs
+        if (last == Long.MIN_VALUE) return
+        val delta = presentationTimeUs - last
+        if (delta !in 1..MAX_FRAME_DELTA_US) {
+            deltaCount = 0 // A seek or a discontinuity.
+            return
+        }
+        frameDeltas[deltaIndex] = delta
+        deltaIndex = (deltaIndex + 1) % RATE_WINDOW
+        if (deltaCount < RATE_WINDOW) deltaCount++
+        if (deltaCount < RATE_WINDOW) return
+        // Mean of the frame intervals (container timestamps are often rounded to 1 ms), leaving out
+        // gaps from dropped frames.
+        val median = frameDeltas.sorted()[RATE_WINDOW / 2]
+        val steady = frameDeltas.filter { abs(it - median) <= median / 4 }
+        val measured = 1_000_000f * steady.size / steady.sum()
+        val rate = STANDARD_RATES.minBy { abs(it - measured) }.takeIf { abs(it - measured) < 0.05f } ?: measured
+        if (abs(rate - frameRate) > 0.01f) {
+            frameRate = rate
+            onFrameRateChanged?.invoke(rate)
+        }
+    }
+
     fun clear() {
+        deltaCount = 0
+        deltaIndex = 0
+        lastPresentationUs = Long.MIN_VALUE
+        frameRate = 0f
         paramsByTimeUs.clear()
         timeUsByReleaseNs.clear()
         lastPut = null
@@ -87,5 +131,8 @@ class DoviFrameTimeline : VideoFrameMetadataListener {
         /** A two-minute buffer of 60 fps video, with room to spare. */
         const val MAX_ENTRIES = 20_000
         const val KEEP_BEHIND_US = 2_000_000L
+        const val RATE_WINDOW = 96
+        const val MAX_FRAME_DELTA_US = 200_000L
+        val STANDARD_RATES = floatArrayOf(23.976f, 24f, 25f, 29.97f, 30f, 47.952f, 48f, 50f, 59.94f, 60f)
     }
 }
