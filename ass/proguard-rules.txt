@@ -1,0 +1,4 @@
+# libass JNI: functions are bound by name (Java_dev_forcetower_candela_ass_LibAss_*).
+-keep,includedescriptorclasses class dev.forcetower.candela.ass.LibAss {
+    native <methods>;
+}

@@ -28,7 +28,12 @@ README covers what Candela is; this file covers how to work on it without breaki
   profile 5, a TrueHD or DTS track (FFmpeg audio) and MPEG-2 / VC-1 (FFmpeg video), and look for
   `UnsatisfiedLinkError`, `ClassNotFoundException` and `SerializationException` in logcat.
   Deobfuscate release traces with `app/build/outputs/mapping/release/mapping.txt`.
-- The first build fetches and builds FFmpeg (`scripts/build-ffmpeg.sh`), a few minutes.
+- The first build fetches and builds FFmpeg (`scripts/build-ffmpeg.sh`), a few minutes, and fetches
+  libass and its libraries (`scripts/fetch-libass.sh`; CMake compiles them in the `ass` module).
+- ASS / SSA subtitles bypass Media3's parser (`AssSubtitleParserFactory`) and go to
+  `AssSubtitleRenderer` (libass) drawn by `AssSubtitleView`; fonts come from the MKV's attachments
+  (`MatroskaFonts`, range requests) with `/system/fonts/NotoSansCJK-Regular.ttc` as the fallback.
+  Test with typeset anime (karaoke openings, signs): compare against mpv on the same file.
 
 ## Driving the debug app from adb
 
@@ -96,7 +101,7 @@ adb shell input keyevent KEYCODE_BACK              # close the player when done
   HDR10+, profile 5 → GPU reconstruction), the shot's L1 metadata, `RPU own / nearest / none` (on
   the GPU path, how many frames were reshaped with their own RPU; anything but "own" is a bug),
   audio decoder and output layout, buffer and dropped frames.
-- **Log tags**: `VideoOutputController`, `DoviGlRenderer`, `FfmpegLibrary`, `FfmpegAudioRenderer`,
+- **Log tags**: `libass` (font selection, script warnings), `VideoOutputController`, `DoviGlRenderer`, `FfmpegLibrary`, `FfmpegAudioRenderer`,
   `ffmpeg_jni`, `ffmpeg_video_jni`, and `CandelaDeviceTest` for device test output.
 - **Display refresh rate**: `adb shell dumpsys SurfaceFlinger` shows the active mode
   (`vsyncRate`) and each layer's `frameRate` vote; the video's `SurfaceView` layer should carry

@@ -1,5 +1,10 @@
 package dev.forcetower.candela.player
 
+import android.os.Looper
+import androidx.media3.exoplayer.text.TextOutput
+import dev.forcetower.candela.ass.LibAss
+import dev.forcetower.candela.ass.AssSubtitleRenderer
+import dev.forcetower.candela.ass.AssOutput
 import android.content.Context
 import android.os.Handler
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
@@ -24,7 +29,20 @@ class CandelaRenderersFactory(
     context: Context,
     private val capabilities: DeviceCapabilities,
     private val settings: () -> PlaybackSettings,
+    private val assOutput: AssOutput,
 ) : DefaultRenderersFactory(context) {
+    /** ASS / SSA through libass first (typesetting, karaoke, the file's fonts); other text formats as usual. */
+    override fun buildTextRenderers(
+        context: Context,
+        output: TextOutput,
+        outputLooper: Looper,
+        extensionRendererMode: Int,
+        out: ArrayList<Renderer>,
+    ) {
+        if (LibAss.isAvailable) out.add(AssSubtitleRenderer(assOutput))
+        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
+    }
+
     init {
         setEnableDecoderFallback(true)
         setExtensionRendererMode(EXTENSION_RENDERER_MODE_OFF)

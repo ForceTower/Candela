@@ -29,6 +29,7 @@ dependencies {
     api(libs.media3.datasource.okhttp)
     api(libs.kotlinx.coroutines.android)
     implementation(project(":ffmpeg"))
+    api(project(":ass"))
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)

@@ -17,6 +17,7 @@ dependencyResolutionManagement {
 rootProject.name = "Candela"
 
 include(":dovi")
+include(":ass")
 include(":ffmpeg")
 include(":plex")
 include(":player")

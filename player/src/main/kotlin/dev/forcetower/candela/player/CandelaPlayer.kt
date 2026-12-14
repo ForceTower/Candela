@@ -1,5 +1,12 @@
 package dev.forcetower.candela.player
 
+import java.util.concurrent.Executors
+import androidx.media3.common.VideoSize
+import androidx.media3.common.Player
+import dev.forcetower.candela.ass.MatroskaFonts
+import dev.forcetower.candela.ass.LibAss
+import dev.forcetower.candela.ass.AssSubtitleParserFactory
+import dev.forcetower.candela.ass.AssOutput
 import android.content.Context
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
@@ -52,19 +59,55 @@ class CandelaPlayer private constructor(
     val diagnostics: PlaybackDiagnostics,
     val capabilities: DeviceCapabilities,
     dolbyVision: DolbyVisionSession,
+    /** ASS / SSA subtitles rendered by libass; the UI shows them with an AssSubtitleView. */
+    val assSubtitles: AssOutput,
+    private val httpClient: OkHttpClient,
+    private val requestHeaders: Map<String, String>,
 ) {
     /** Where decoded video goes (direct, or through the Dolby Vision profile 5 GPU path). */
     val videoOutput = VideoOutputController(exoPlayer, dolbyVision)
 
+    private val fontLoader = Executors.newSingleThreadExecutor { Thread(it, "ass-fonts") }
+    @Volatile private var fontGeneration = 0
+
+    init {
+        exoPlayer.addListener(object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                assSubtitles.setVideoSize(videoSize.width, videoSize.height)
+            }
+        })
+    }
+
     fun play(request: MediaRequest) {
         diagnostics.reset()
         videoOutput.reset()
+        prepareAssFonts(request.uri)
         exoPlayer.setMediaItem(request.toMediaItem(), request.startPositionMs)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
     }
 
+    /**
+     * ASS styles name fonts attached to the file: read them (range requests, only when an ASS
+     * track is actually rendered) and hand them to the renderer.
+     */
+    private fun prepareAssFonts(uri: String) {
+        val generation = ++fontGeneration
+        assSubtitles.reset()
+        var requested = false
+        assSubtitles.onFontsNeeded = {
+            if (!requested && (uri.startsWith("http://") || uri.startsWith("https://"))) {
+                requested = true
+                fontLoader.execute {
+                    val fonts = MatroskaFonts(httpClient, uri, requestHeaders).load()
+                    if (generation == fontGeneration) assSubtitles.fonts.addAll(fonts)
+                }
+            }
+        }
+    }
+
     fun release() {
+        fontLoader.shutdownNow()
         videoOutput.release()
         exoPlayer.release()
     }
@@ -92,6 +135,9 @@ class CandelaPlayer private constructor(
                 dolbyVision,
             )
             val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractors)
+            // ASS / SSA stay raw for libass (when it's available) instead of Media3's plain-text parse.
+            if (LibAss.isAvailable) mediaSourceFactory.setSubtitleParserFactory(AssSubtitleParserFactory())
+            val assOutput = AssOutput()
 
             val initial = settings()
             val trackSelector = DefaultTrackSelector(context).apply {
@@ -103,7 +149,7 @@ class CandelaPlayer private constructor(
                     .build()
             }
 
-            val player = ExoPlayer.Builder(context, CandelaRenderersFactory(context, capabilities, settings))
+            val player = ExoPlayer.Builder(context, CandelaRenderersFactory(context, capabilities, settings, assOutput))
                 .setMediaSourceFactory(mediaSourceFactory)
                 .setTrackSelector(trackSelector)
                 .setLoadControl(loadControl())
@@ -118,7 +164,7 @@ class CandelaPlayer private constructor(
                 .apply { if (looper != null) setLooper(looper) }
                 .build()
             player.addAnalyticsListener(diagnostics)
-            return CandelaPlayer(player, diagnostics, capabilities, dolbyVision)
+            return CandelaPlayer(player, diagnostics, capabilities, dolbyVision, assOutput, httpClient, requestHeaders)
         }
 
         /**

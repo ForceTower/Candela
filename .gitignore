@@ -21,3 +21,6 @@ keystore.properties
 signing/
 *.jks
 *.keystore
+
+# libass and its libraries (scripts/fetch-libass.sh)
+ass/src/main/cpp/third_party/

@@ -28,6 +28,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
+import dev.forcetower.candela.ass.AssSubtitleView
 import dev.forcetower.candela.data.PlayerPreferences
 import dev.forcetower.candela.data.SubtitleEdge
 import dev.forcetower.candela.data.VideoZoom
@@ -130,6 +131,13 @@ fun VideoSurface(
             onRelease = { subtitleView = null },
             modifier = Modifier.size(with(density) { subtitleWidth.toDp() }, with(density) { subtitleHeight.toDp() }),
         )
+        // ASS / SSA (libass): same frame as the other subtitles; plain bottom lines rise above the controls.
+        AndroidView(
+            factory = { context -> AssSubtitleView(context).apply { attach(player.assSubtitles) } },
+            update = { player.assSubtitles.setLinePosition(if (controlsVisible) ASS_LIFT_WITH_CONTROLS else 0.0) },
+            onRelease = { it.attach(null) },
+            modifier = Modifier.size(with(density) { subtitleWidth.toDp() }, with(density) { subtitleHeight.toDp() }),
+        )
     }
 }
 
@@ -160,6 +168,9 @@ internal fun pictureSize(zoom: VideoZoom, aspect: Float, screenWidth: Float, scr
         VideoZoom.STRETCH -> screenWidth to screenHeight
     }
 }
+
+/** libass line position (percent of the frame) that clears the player's seek bar. */
+private const val ASS_LIFT_WITH_CONTROLS = 12.0
 
 private fun captionStyle(style: PlayerPreferences) = CaptionStyleCompat(
     style.subtitleColor.argb,

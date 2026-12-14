@@ -26,6 +26,9 @@ Built with Kotlin, Jetpack Compose and Material 3 on top of Media3 (ExoPlayer).
   after a seek), an up next countdown over the final credits, and audio / subtitle choices kept
   for the whole show and matched across episodes. Otherwise tracks follow your languages, then
   Atmos / DTS:X, then lossless; subtitles can come on only when the audio is in another language.
+- **ASS / SSA subtitles rendered by libass**, as mpv and Infuse do: typesetting, karaoke,
+  positioning and transforms, with the fonts attached to the file (read from the MKV with range
+  requests). Other formats use Media3's subtitle view with your size / colour / style settings.
 - **Zoom modes**: fit, fit width (fills the screen with 16:9 files that carry a widescreen film's
   bars), fit height, fill and stretch. Tap the zoom button for the next one, long-press for the
   list, or pinch; kept per show.
@@ -39,6 +42,7 @@ Built with Kotlin, Jetpack Compose and Material 3 on top of Media3 (ExoPlayer).
 | `dovi` | Pure Kotlin: Dolby Vision RPU parser (port of FFmpeg's), HDR10+ writer, access unit converter |
 | `plex` | Pure Kotlin: Plex sign-in, server discovery and library API client |
 | `ffmpeg` | FFmpeg decoders for Media3: audio (from Media3's decoder_ffmpeg) and Candela's software video decoder |
+| `ass` | libass (with FreeType, FriBidi, HarfBuzz) built from source: a Media3 renderer for ASS / SSA and its overlay view |
 | `player` | Media3 integration: renderers, decoder policy, Dolby Vision conversion, diagnostics |
 | `app` | Jetpack Compose + Material 3 UI |
 
@@ -70,6 +74,9 @@ updates an installed app with the key that signed it.
 
 Working on the code (debug hooks, device testing, diagnostics): see [AGENTS.md](AGENTS.md).
 
+The first build also fetches libass, FreeType, FriBidi and HarfBuzz at pinned releases
+(`scripts/fetch-libass.sh`); the `ass` module's CMake build compiles them.
+
 The first build fetches FFmpeg (a pinned commit of master) and builds it for armeabi-v7a,
 arm64-v8a, x86 and x86_64 (`scripts/build-ffmpeg.sh`, a few minutes). Master is used because
 released versions decode DTS:X only as its 7.1 bed.
@@ -84,5 +91,7 @@ the Dolby Vision conversion. See the script header for its arguments.
 
 Candela is free software under the [GNU General Public License v3.0](LICENSE).
 
-It bundles FFmpeg (LGPL 2.1+, built without GPL parts) and code from AndroidX Media3
-(Apache 2.0), which keep their own licenses.
+It bundles FFmpeg (LGPL 2.1+, built without GPL parts), code from AndroidX Media3 (Apache 2.0),
+libass (ISC), FriBidi (LGPL 2.1+), HarfBuzz (MIT) and FreeType (FreeType License), which keep their
+own licenses. Portions of this software are copyright © 2024 The FreeType Project
+(www.freetype.org). All rights reserved.

@@ -508,6 +508,8 @@ private fun TrackRow(option: TrackOption, onClick: () -> Unit) {
     )
 }
 
+private const val SKIP_PEEK_MS = 6_000L
+
 /** Skip intro / credits, up next, and short notices. Shown with or without the controls. */
 @Composable
 private fun BoxScope.PromptLayer(
@@ -529,8 +531,19 @@ private fun BoxScope.PromptLayer(
         // Keep the last value so exit animations still have content.
         var lastSkip by remember { mutableStateOf(prompts.skip) }
         if (prompts.skip != null) lastSkip = prompts.skip
+        // The skip button shows by itself for a few seconds when an intro / credits start, then
+        // only with the controls (a tap brings it back).
+        var skipPeek by remember { mutableStateOf(false) }
+        val skipLabel = prompts.skip?.label
+        LaunchedEffect(skipLabel) {
+            skipPeek = skipLabel != null
+            if (skipLabel != null) {
+                delay(SKIP_PEEK_MS)
+                skipPeek = false
+            }
+        }
         AnimatedVisibility(
-            prompts.skip != null && prompts.upNext == null,
+            prompts.skip != null && prompts.upNext == null && (controlsVisible || skipPeek),
             enter = fadeIn() + slideInHorizontally { it / 2 },
             exit = fadeOut() + slideOutHorizontally { it / 2 },
         ) {
