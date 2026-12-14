@@ -51,15 +51,23 @@ class CandelaPlayer private constructor(
     val exoPlayer: ExoPlayer,
     val diagnostics: PlaybackDiagnostics,
     val capabilities: DeviceCapabilities,
+    dolbyVision: DolbyVisionSession,
 ) {
+    /** Where decoded video goes (direct, or through the Dolby Vision profile 5 GPU path). */
+    val videoOutput = VideoOutputController(exoPlayer, dolbyVision)
+
     fun play(request: MediaRequest) {
         diagnostics.reset()
+        videoOutput.reset()
         exoPlayer.setMediaItem(request.toMediaItem(), request.startPositionMs)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
     }
 
-    fun release() = exoPlayer.release()
+    fun release() {
+        videoOutput.release()
+        exoPlayer.release()
+    }
 
     companion object {
         /**
@@ -110,7 +118,7 @@ class CandelaPlayer private constructor(
                 .apply { if (looper != null) setLooper(looper) }
                 .build()
             player.addAnalyticsListener(diagnostics)
-            return CandelaPlayer(player, diagnostics, capabilities)
+            return CandelaPlayer(player, diagnostics, capabilities, dolbyVision)
         }
 
         /**

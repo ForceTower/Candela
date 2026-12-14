@@ -19,6 +19,7 @@ import androidx.media3.extractor.SniffFailure
 import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.text.SubtitleParser
 import dev.forcetower.candela.dovi.DoviAccessUnitConverter
+import dev.forcetower.candela.dovi.DoviReshapeParams
 import dev.forcetower.candela.dovi.HevcNal
 import java.io.EOFException
 
@@ -117,6 +118,7 @@ internal class DolbyVisionTrackOutput(
 ) : TrackOutput {
     private var converter: DoviAccessUnitConverter? = null
     private var converterKey: Pair<Int, DoviAccessUnitConverter.Mode>? = null
+    private var reshaping = false
     private var buffer = ByteArray(512 * 1024)
     private var size = 0
     private var pendingEncryptionBytes = 0
@@ -125,6 +127,7 @@ internal class DolbyVisionTrackOutput(
     override fun format(format: Format) {
         when (val decision = policy.decide(format)) {
             is DolbyVisionPolicy.Decision.Convert -> {
+                reshaping = false
                 val key = decision.profile to decision.mode
                 if (converterKey != key) {
                     converter = DoviAccessUnitConverter(decision.profile, decision.mode)
@@ -133,9 +136,21 @@ internal class DolbyVisionTrackOutput(
                 session.onConverting(decision.profile, decision.mode, converter!!.stats)
                 delegate.format(convertedFormat(format))
             }
+            is DolbyVisionPolicy.Decision.Reshape -> {
+                // Strip the RPU (keeping its parameters per frame) and decode the base layer.
+                val key = decision.profile to DoviAccessUnitConverter.Mode.HDR10_BASE_LAYER
+                if (converterKey != key) {
+                    converter = DoviAccessUnitConverter(decision.profile, DoviAccessUnitConverter.Mode.HDR10_BASE_LAYER)
+                    converterKey = key
+                }
+                reshaping = true
+                session.onReshaping(decision.profile, converter!!.stats)
+                delegate.format(convertedFormat(format))
+            }
             is DolbyVisionPolicy.Decision.PassThrough -> {
                 converter = null
                 converterKey = null
+                reshaping = false
                 decision.unsupportedProfile?.let(session::onUnsupported)
                 if (decision.nativeDolbyVision) session.onNative()
                 delegate.format(format)
@@ -208,6 +223,9 @@ internal class DolbyVisionTrackOutput(
                 outFlags = flags and C.BUFFER_FLAG_HAS_SUPPLEMENTAL_DATA.inv()
             }
             val out = conv.convert(buffer, mainStart, mainSize)
+            if (reshaping) {
+                conv.lastRpu?.let(DoviReshapeParams::from)?.let { session.timeline.put(timeUs, it) }
+            }
             scratch.reset(out)
             delegate.sampleData(scratch, out.size)
             delegate.sampleMetadata(timeUs, outFlags, out.size, 0, null)

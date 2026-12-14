@@ -63,12 +63,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.Player
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import dev.forcetower.candela.player.dovi.DolbyVisionSession
 import dev.forcetower.candela.ui.MediaInfo
 import kotlinx.coroutines.delay
@@ -137,24 +134,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 )
             },
     ) {
-        AndroidView(
-            factory = { context ->
-                PlayerView(context).apply {
-                    useController = false
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    keepScreenOn = true
-                    player = exo
-                }
-            },
-            update = { view ->
-                view.subtitleView?.setBottomPaddingFraction(
-                    if (controlsVisible) 0.16f else androidx.media3.ui.SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION,
-                )
-            },
-            onRelease = { it.player = null },
-            modifier = Modifier.fillMaxSize(),
-        )
+        VideoSurface(vm.player, controlsVisible, Modifier.fillMaxSize())
 
         if (buffering && ui.error == null) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = Color.White)
@@ -206,7 +186,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
 
         if (showInfo) {
             val diagnostics by vm.player.diagnostics.snapshot.collectAsStateWithLifecycle()
-            InfoOverlay(diagnostics, bufferedMs = exo.totalBufferedDuration, Modifier.align(Alignment.TopEnd))
+            InfoOverlay(vm, diagnostics, bufferedMs = exo.totalBufferedDuration, Modifier.align(Alignment.TopEnd))
         }
 
         ui.error?.let { message ->
@@ -316,7 +296,7 @@ private fun SeekBar(position: Long, duration: Long, onSeek: (Long) -> Unit, modi
 }
 
 @Composable
-private fun InfoOverlay(d: dev.forcetower.candela.player.DiagnosticsSnapshot, bufferedMs: Long, modifier: Modifier = Modifier) {
+private fun InfoOverlay(vm: PlayerViewModel, d: dev.forcetower.candela.player.DiagnosticsSnapshot, bufferedMs: Long, modifier: Modifier = Modifier) {
     val video = d.videoFormat
     val audio = d.audioFormat
     val dv = d.dolbyVision
@@ -328,6 +308,7 @@ private fun InfoOverlay(d: dev.forcetower.candela.player.DiagnosticsSnapshot, bu
                 "Dolby Vision P${dv.profile} → HDR10+ (${dv.stats?.hdr10PlusInjected ?: 0} frames)"
             }
         DolbyVisionSession.State.CONVERTED_HDR10 -> "Dolby Vision P${dv.profile} → HDR10"
+        DolbyVisionSession.State.RESHAPED -> "Dolby Vision P${dv.profile} → GPU reconstruction (${if (vm.player.videoOutput.renderer?.hdrOutput == true) "HDR10" else "SDR"})"
         DolbyVisionSession.State.NATIVE -> "Dolby Vision (native)"
         DolbyVisionSession.State.UNSUPPORTED -> "Dolby Vision P${dv.profile} (unsupported)"
         DolbyVisionSession.State.NONE -> when (video?.colorInfo?.colorTransfer) {

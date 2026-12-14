@@ -28,6 +28,11 @@ class DoviReshapeParams(
     val nonlinearOffset: FloatArray,
     /** Linear LMS -> BT.2020 RGB, row major (fixed HPE inverse x the RPU's matrix). */
     val lmsToRgb: FloatArray,
+    /** Mastering display peak (12-bit PQ), for static HDR10 metadata. */
+    val sourceMaxPq: Int = 0,
+    /** Level 6 MaxCLL / MaxFALL in nits (0 when absent). */
+    val maxCll: Int = 0,
+    val maxFall: Int = 0,
 ) {
     companion object {
         /** Inverse of the BT.2020-referred Hunt-Pointer-Estevez LMS matrix Dolby Vision outputs. */
@@ -62,6 +67,9 @@ class DoviReshapeParams(
                 nonlinear = FloatArray(9) { color.yccToRgbMatrix[it] / 8192f },
                 nonlinearOffset = FloatArray(3) { (color.yccToRgbOffset[it].toDouble() / color.yccToRgbOffsetDenominator[it]).toFloat() },
                 lmsToRgb = multiply(DOVI_LMS2RGB, linear),
+                sourceMaxPq = color.sourceMaxPq,
+                maxCll = rpu.level6?.maxCll ?: 0,
+                maxFall = rpu.level6?.maxFall ?: 0,
             )
         }
 

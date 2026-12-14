@@ -41,6 +41,10 @@ class DoviAccessUnitConverter(dvProfile: Int, private val mode: Mode = Mode.HDR1
 
     val stats = Stats()
     private val parser = DoviRpuParser(dvProfile)
+
+    /** The RPU parsed from the most recent access unit, or null if it had none (or it failed). */
+    var lastRpu: DoviRpu? = null
+        private set
     private var currentLevel1: DmLevel1? = null
     private var cachedLevel1: DmLevel1? = null
     private var cachedSei: ByteArray? = null
@@ -48,6 +52,7 @@ class DoviAccessUnitConverter(dvProfile: Int, private val mode: Mode = Mode.HDR1
     /** Converts one access unit; returns the rewritten Annex-B bytes (4-byte start codes). */
     fun convert(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): ByteArray {
         stats.accessUnits.incrementAndGet()
+        lastRpu = null
         val units = HevcNal.split(data, offset, length)
 
         // Pass 1: parse the RPU (it is the last NAL of the access unit) and detect native HDR10+.
@@ -90,6 +95,7 @@ class DoviAccessUnitConverter(dvProfile: Int, private val mode: Mode = Mode.HDR1
         try {
             val rbsp = HevcNal.unescape(data, unit.first + 2, unit.last - unit.first - 1)
             val rpu = parser.parse(rbsp)
+            lastRpu = rpu
             stats.rpusParsed.incrementAndGet()
             rpu.level1?.let {
                 currentLevel1 = it

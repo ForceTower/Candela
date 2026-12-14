@@ -1,0 +1,89 @@
+package dev.forcetower.candela.player
+
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.CueGroup
+import androidx.media3.ui.SubtitleView
+
+/**
+ * The video picture and its subtitles. The SurfaceView's surface is handed to the player's
+ * [VideoOutputController], which either lets the decoder render into it directly or routes
+ * frames through the Dolby Vision profile 5 GPU path. Subtitles are drawn by Media3's
+ * SubtitleView over the picture (at SDR brightness, even over HDR video).
+ */
+@Composable
+fun VideoSurface(player: CandelaPlayer, controlsVisible: Boolean, modifier: Modifier = Modifier) {
+    val exo = player.exoPlayer
+    var aspect by remember { mutableFloatStateOf(16f / 9f) }
+    var subtitleView by remember { mutableStateOf<SubtitleView?>(null) }
+
+    DisposableEffect(exo) {
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                }
+            }
+
+            override fun onCues(cueGroup: CueGroup) {
+                subtitleView?.setCues(cueGroup.cues)
+            }
+        }
+        exo.addListener(listener)
+        onDispose { exo.removeListener(listener) }
+    }
+
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Box(Modifier.aspectRatio(aspect)) {
+            AndroidView(
+                factory = { context ->
+                    SurfaceView(context).apply {
+                        keepScreenOn = true
+                        holder.addCallback(object : SurfaceHolder.Callback {
+                            override fun surfaceCreated(holder: SurfaceHolder) = Unit
+
+                            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                                player.videoOutput.setDisplaySurface(holder.surface, width, height)
+                            }
+
+                            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                player.videoOutput.setDisplaySurface(null, 0, 0)
+                            }
+                        })
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            AndroidView(
+                factory = { context ->
+                    SubtitleView(context).apply {
+                        setUserDefaultStyle()
+                        setUserDefaultTextSize()
+                        subtitleView = this
+                        setCues(exo.currentCues.cues)
+                    }
+                },
+                update = { view ->
+                    view.setBottomPaddingFraction(if (controlsVisible) 0.16f else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
+                },
+                onRelease = { subtitleView = null },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}

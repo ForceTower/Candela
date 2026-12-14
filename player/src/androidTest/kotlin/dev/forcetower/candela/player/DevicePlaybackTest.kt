@@ -51,7 +51,7 @@ class DevicePlaybackTest {
                 looper = thread.looper,
             ) { PlaybackSettings() }.also {
                 it.exoPlayer.volume = 0f
-                it.exoPlayer.setVideoSurface(surface.surface)
+                it.videoOutput.setDisplaySurface(surface.surface, 1920, 1080)
                 it.play(MediaRequest(uri = DeviceTestArgs.baseUrl + case.partKey, title = name, startPositionMs = 120_000))
             }
         }
@@ -110,6 +110,9 @@ class DevicePlaybackTest {
                         val s = dv.stats
                         append(" | DV p${dv.profile} ${dv.state}")
                         if (s != null) append(" rpus=${s.rpusParsed} err=${s.rpuErrors} hdr10+=${s.hdr10PlusInjected} el=${s.enhancementLayerNalsDropped} L1=${s.lastLevel1}")
+                        player.videoOutput.renderer?.let { r ->
+                            append(" gpu=${r.framesRendered} noParams=${r.framesWithoutParams} hdrOut=${r.hdrOutput}")
+                        }
                     }
                     exo.playerError?.let { append(" | ERROR ${it.errorCodeName}: ${it.cause?.message ?: it.message}") }
                 }
