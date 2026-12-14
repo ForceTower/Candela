@@ -30,6 +30,7 @@ dependencies {
     api(libs.kotlinx.coroutines.android)
     implementation(project(":ffmpeg"))
     api(project(":ass"))
+    implementation(libs.media3.inspector.frame)
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)

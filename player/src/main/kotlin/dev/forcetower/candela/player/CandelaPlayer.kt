@@ -1,5 +1,6 @@
 package dev.forcetower.candela.player
 
+import androidx.media3.exoplayer.source.MediaSource
 import java.util.concurrent.Executors
 import androidx.media3.common.VideoSize
 import androidx.media3.common.Player
@@ -58,12 +59,17 @@ class CandelaPlayer private constructor(
     val exoPlayer: ExoPlayer,
     val diagnostics: PlaybackDiagnostics,
     val capabilities: DeviceCapabilities,
-    dolbyVision: DolbyVisionSession,
+    private val dolbyVision: DolbyVisionSession,
     /** ASS / SSA subtitles rendered by libass; the UI shows them with an AssSubtitleView. */
     val assSubtitles: AssOutput,
     private val httpClient: OkHttpClient,
     private val requestHeaders: Map<String, String>,
+    private val context: Context,
+    /** Media sources for the seek preview's frame extraction (Dolby Vision read as its HDR10 base). */
+    private val thumbnailSourceFactory: MediaSource.Factory,
 ) {
+    private var thumbnails: SeekThumbnails? = null
+
     /** Where decoded video goes (direct, or through the Dolby Vision profile 5 GPU path). */
     val videoOutput = VideoOutputController(exoPlayer, dolbyVision)
 
@@ -81,6 +87,8 @@ class CandelaPlayer private constructor(
     fun play(request: MediaRequest) {
         diagnostics.reset()
         videoOutput.reset()
+        thumbnails?.close()
+        thumbnails = null
         prepareAssFonts(request.uri)
         exoPlayer.setMediaItem(request.toMediaItem(), request.startPositionMs)
         exoPlayer.prepare()
@@ -106,7 +114,22 @@ class CandelaPlayer private constructor(
         }
     }
 
+    /**
+     * Frames for the seek preview of the current item, or null when there's none to make (no
+     * item, or Dolby Vision profile 5, whose colours only the playback GPU path reconstructs).
+     * Main thread only.
+     */
+    fun seekThumbnails(): SeekThumbnails? {
+        if (dolbyVision.status.state == DolbyVisionSession.State.RESHAPED) return null
+        thumbnails?.let { return it }
+        val item = exoPlayer.currentMediaItem ?: return null
+        return SeekThumbnails(context, item.buildUpon().setSubtitleConfigurations(emptyList()).build(), thumbnailSourceFactory)
+            .also { thumbnails = it }
+    }
+
     fun release() {
+        thumbnails?.close()
+        thumbnails = null
         fontLoader.shutdownNow()
         videoOutput.release()
         exoPlayer.release()
@@ -164,7 +187,18 @@ class CandelaPlayer private constructor(
                 .apply { if (looper != null) setLooper(looper) }
                 .build()
             player.addAnalyticsListener(diagnostics)
-            return CandelaPlayer(player, diagnostics, capabilities, dolbyVision, assOutput, httpClient, requestHeaders)
+            val thumbnailSources = DefaultMediaSourceFactory(
+                dataSourceFactory,
+                DolbyVisionExtractorsFactory(
+                    DefaultExtractorsFactory(),
+                    DolbyVisionPolicy(capabilities) { DolbyVisionMode.HDR10 },
+                    DolbyVisionSession(),
+                ),
+            )
+            return CandelaPlayer(
+                player, diagnostics, capabilities, dolbyVision, assOutput, httpClient, requestHeaders,
+                context, thumbnailSources,
+            )
         }
 
         /**

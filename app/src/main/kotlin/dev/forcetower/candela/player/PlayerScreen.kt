@@ -1,5 +1,24 @@
 package dev.forcetower.candela.player
 
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.filled.BrightnessMedium
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import kotlin.math.abs
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowRight
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowLeft
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.Image
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.slideInHorizontally
@@ -121,6 +140,22 @@ fun PlayerScreen(
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var lastInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // Seek preview (horizontal swipe on the video, or dragging the seek bar): where it started,
+    // where it would go, and frames of the target from a separate extractor.
+    var seekPreview by remember { mutableStateOf<SeekPreview?>(null) }
+    var thumbnails by remember { mutableStateOf<SeekThumbnails?>(null) }
+    val thumbnail = thumbnails?.thumbnail?.collectAsStateWithLifecycle()?.value
+    // Vertical swipes: brightness (left half) and volume (right half).
+    val context = LocalContext.current
+    val levels = remember { PlayerLevels(context) }
+    var adjustment by remember { mutableStateOf<Adjustment?>(null) }
+    var adjusting by remember { mutableStateOf(false) }
+    LaunchedEffect(adjusting, adjustment) {
+        if (!adjusting && adjustment != null) {
+            delay(800)
+            adjustment = null
+        }
+    }
 
     DisposableEffect(exo) {
         val listener = object : Player.Listener {
@@ -144,9 +179,9 @@ fun PlayerScreen(
         }
     }
     // Auto-hide controls while playing.
-    LaunchedEffect(controlsVisible, isPlaying, lastInteraction, showTracks, zoomMenuOpen) {
-        // Not while a panel or menu is open: hiding the controls would take it away.
-        if (controlsVisible && isPlaying && !showTracks && !zoomMenuOpen) {
+    LaunchedEffect(controlsVisible, isPlaying, lastInteraction, showTracks, zoomMenuOpen, seekPreview != null) {
+        // Not while a panel or menu is open, or mid-seek: hiding the controls would take it away.
+        if (controlsVisible && isPlaying && !showTracks && !zoomMenuOpen && seekPreview == null) {
             delay(4_000)
             controlsVisible = false
         }
@@ -155,11 +190,67 @@ fun PlayerScreen(
         lastInteraction = System.currentTimeMillis()
     }
 
+    fun previewSeek(targetMs: Long) {
+        val start = seekPreview ?: run {
+            thumbnails = vm.player.seekThumbnails()?.also { it.clear() }
+            controlsVisible = true
+            SeekPreview(exo.currentPosition, exo.currentPosition)
+        }
+        val target = targetMs.coerceIn(0L, duration.takeIf { it > 0 } ?: Long.MAX_VALUE)
+        seekPreview = start.copy(targetMs = target)
+        thumbnails?.request(target)
+    }
+
+    fun endSeekPreview(commit: Boolean) {
+        // A swipe that ends where it started doesn't seek (and rebuffer).
+        seekPreview?.let { if (commit && abs(it.targetMs - it.fromMs) >= 500) exo.seekTo(it.targetMs) }
+        seekPreview = null
+        touch()
+    }
+
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
             .onSizeChanged { screenSize = it }
+            .pointerInput(Unit) {
+                // One finger: sideways previews a seek; up / down sets brightness (left half) or
+                // volume (right half). Two fingers are a pinch (zoom).
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val drag = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                        ?: return@awaitEachGesture
+                    if (currentEvent.changes.count { it.pressed } > 1) return@awaitEachGesture
+                    // The axis from the whole movement so far (what's past the slop can be ~0).
+                    val moved = drag.position - down.position
+                    if (abs(moved.x) >= abs(moved.y)) {
+                        if (duration <= 0) return@awaitEachGesture
+                        // A full-width swipe covers 15% of the runtime, between 1.5 and 10 minutes.
+                        val msPerPixel = (duration * 0.15).coerceIn(90_000.0, 600_000.0) / size.width
+                        var target = exo.currentPosition + ((drag.position.x - down.position.x) * msPerPixel).toLong()
+                        previewSeek(target)
+                        val completed = drag(drag.id) { change ->
+                            target += (change.positionChange().x * msPerPixel).toLong()
+                            previewSeek(target)
+                            change.consume()
+                        }
+                        endSeekPreview(commit = completed)
+                    } else {
+                        val kind = if (down.position.x < size.width / 2) Adjustment.Kind.BRIGHTNESS else Adjustment.Kind.VOLUME
+                        // 80% of the height covers the whole range; up is more.
+                        val perPixel = 1f / (size.height * 0.8f)
+                        var level = levels.get(kind) - (drag.position.y - down.position.y) * perPixel
+                        adjusting = true
+                        adjustment = Adjustment(kind, levels.set(kind, level))
+                        drag(drag.id) { change ->
+                            level = (level - change.positionChange().y * perPixel).coerceIn(0f, 1f)
+                            adjustment = Adjustment(kind, levels.set(kind, level))
+                            change.consume()
+                        }
+                        adjusting = false
+                    }
+                }
+            }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
@@ -204,6 +295,8 @@ fun PlayerScreen(
             if (inPictureInPicture) VideoZoom.FIT else zoom,
             Modifier.fillMaxSize(),
             onVideoBounds,
+            // Out of the way of the seek preview while it's up.
+            showSubtitles = seekPreview == null,
         )
         // Picture-in-picture: only the picture and its subtitles (the system draws the controls).
         if (inPictureInPicture) return@Box
@@ -217,7 +310,7 @@ fun PlayerScreen(
                 title = ui.title,
                 subtitle = ui.subtitle,
                 isPlaying = isPlaying,
-                showCenterButtons = !buffering,
+                showCenterButtons = !buffering && seekPreview == null,
                 position = position,
                 duration = duration,
                 onBack = onBack,
@@ -233,10 +326,11 @@ fun PlayerScreen(
                     exo.seekForward()
                     touch()
                 },
-                onSeek = {
-                    exo.seekTo(it)
-                    touch()
-                },
+                seekPreview = seekPreview,
+                thumbnail = thumbnail,
+                hasThumbnails = thumbnails != null,
+                onScrub = ::previewSeek,
+                onScrubEnd = { endSeekPreview(commit = true) },
                 onInfo = {
                     showInfo = !showInfo
                     touch()
@@ -268,6 +362,20 @@ fun PlayerScreen(
             onPlayNext = vm::playNext,
             onCancelUpNext = vm::cancelUpNext,
         )
+
+        var lastAdjustment by remember { mutableStateOf(adjustment) }
+        if (adjustment != null) lastAdjustment = adjustment
+        AnimatedVisibility(
+            adjustment != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(if (lastAdjustment?.kind == Adjustment.Kind.BRIGHTNESS) Alignment.CenterStart else Alignment.CenterEnd)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 40.dp),
+        ) {
+            lastAdjustment?.let { LevelIndicator(it) }
+        }
 
         AnimatedVisibility(showTracks, enter = fadeIn(), exit = fadeOut()) {
             TrackPanel(
@@ -316,7 +424,11 @@ private fun Controls(
     onPlayPause: () -> Unit,
     onSeekBack: () -> Unit,
     onSeekForward: () -> Unit,
-    onSeek: (Long) -> Unit,
+    seekPreview: SeekPreview?,
+    thumbnail: Bitmap?,
+    hasThumbnails: Boolean,
+    onScrub: (Long) -> Unit,
+    onScrubEnd: () -> Unit,
     onInfo: () -> Unit,
     onTracks: () -> Unit,
     zoom: VideoZoom,
@@ -334,9 +446,12 @@ private fun Controls(
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                subtitle?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // While seeking the title moves down to the preview.
+                if (seekPreview == null) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    subtitle?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
             ZoomButton(zoom, zoomMenuOpen, onZoomMenuOpen, onNextZoom, onZoom)
@@ -362,39 +477,104 @@ private fun Controls(
             }
         }
 
-        SeekBar(position, duration, onSeek, Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 8.dp))
+        if (seekPreview != null) {
+            SeekPreviewPanel(
+                preview = seekPreview,
+                thumbnail = thumbnail,
+                hasThumbnails = hasThumbnails,
+                title = title,
+                subtitle = subtitle,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 24.dp, bottom = 64.dp),
+            )
+        }
+        SeekBar(
+            position = seekPreview?.targetMs ?: position,
+            duration = duration,
+            onScrub = onScrub,
+            onScrubEnd = onScrubEnd,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 8.dp),
+        )
     }
 }
 
+/** The progress bar; while seeking it shows the target (left: its time, right: what's left after it). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SeekBar(position: Long, duration: Long, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
-    var dragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableFloatStateOf(0f) }
-    val fraction = if (duration > 0) position.toFloat() / duration else 0f
-    val shownPosition = if (dragging) (dragValue * duration).toLong() else position
+private fun SeekBar(position: Long, duration: Long, onScrub: (Long) -> Unit, onScrubEnd: () -> Unit, modifier: Modifier = Modifier) {
+    val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(MediaInfo.timestamp(shownPosition), color = Color.White, style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
+        Text(MediaInfo.timestamp(position), color = Color.White, style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
         Slider(
-            value = if (dragging) dragValue else fraction,
-            onValueChange = {
-                dragging = true
-                dragValue = it
-            },
-            onValueChangeFinished = {
-                onSeek((dragValue * duration).toLong())
-                dragging = false
-            },
+            value = fraction,
+            onValueChange = { onScrub((it * duration).toLong()) },
+            onValueChangeFinished = onScrubEnd,
             colors = SliderDefaults.colors(inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
         )
         Text(
-            "-" + MediaInfo.timestamp((duration - shownPosition).coerceAtLeast(0)),
+            "-" + MediaInfo.timestamp((duration - position).coerceAtLeast(0)),
             color = Color.White,
             style = MaterialTheme.typography.labelMedium,
             fontFamily = FontFamily.Monospace,
         )
     }
+}
+
+/** Where a seek started and where it would land. */
+data class SeekPreview(val fromMs: Long, val targetMs: Long)
+
+/**
+ * The seek preview, after Infuse: how far the seek goes (not where to) with its direction, a frame
+ * of the target, and what's playing.
+ */
+@Composable
+private fun SeekPreviewPanel(
+    preview: SeekPreview,
+    thumbnail: Bitmap?,
+    hasThumbnails: Boolean,
+    title: String,
+    subtitle: String?,
+    modifier: Modifier = Modifier,
+) {
+    val offset = preview.targetMs - preview.fromMs
+    val shadow = Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 12f)
+    Column(modifier.width(220.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (offset < 0) Icon(Icons.Default.KeyboardDoubleArrowLeft, "Back", tint = Color.White, modifier = Modifier.size(36.dp))
+            Text(
+                offsetLabel(abs(offset)),
+                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light, shadow = shadow),
+                color = Color.White,
+            )
+            if (offset > 0) Icon(Icons.Default.KeyboardDoubleArrowRight, "Forward", tint = Color.White, modifier = Modifier.size(36.dp))
+        }
+        if (hasThumbnails) {
+            Spacer(Modifier.size(12.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(thumbnail?.let { it.width.toFloat() / it.height } ?: (16f / 9f))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.08f)),
+            ) {
+                thumbnail?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+            }
+        }
+        Spacer(Modifier.size(12.dp))
+        subtitle?.let {
+            Text(it, style = MaterialTheme.typography.labelLarge.copy(shadow = shadow), color = Color.White.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, shadow = shadow), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** "01:49", or "1:02:03" past an hour. */
+private fun offsetLabel(ms: Long): String {
+    val total = ms / 1000
+    val hours = total / 3600
+    val minutes = (total % 3600) / 60
+    val seconds = total % 60
+    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%02d:%02d".format(minutes, seconds)
 }
 
 @Composable
@@ -668,5 +848,33 @@ private fun ZoomButton(
                 )
             }
         }
+    }
+}
+
+/** A brightness or volume change in progress, [level] in 0..1. */
+data class Adjustment(val kind: Kind, val level: Float) {
+    enum class Kind { BRIGHTNESS, VOLUME }
+}
+
+/** A vertical pill filled to the level, with its icon. */
+@Composable
+private fun LevelIndicator(adjustment: Adjustment) {
+    Box(
+        Modifier
+            .width(44.dp)
+            .height(168.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color.Black.copy(alpha = 0.55f))
+            // Visible over dark scenes too.
+            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(22.dp)),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(adjustment.level).background(Color.White.copy(alpha = 0.9f)))
+        val icon = when (adjustment.kind) {
+            Adjustment.Kind.BRIGHTNESS -> Icons.Default.BrightnessMedium
+            Adjustment.Kind.VOLUME -> if (adjustment.level <= 0f) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp
+        }
+        // Dark on the filled part, light above it.
+        Icon(icon, null, tint = if (adjustment.level > 0.12f) Color.Black else Color.White, modifier = Modifier.padding(bottom = 10.dp).size(22.dp))
     }
 }

@@ -52,6 +52,7 @@ fun VideoSurface(
     zoom: VideoZoom,
     modifier: Modifier = Modifier,
     onVideoBounds: (android.graphics.Rect) -> Unit = {},
+    showSubtitles: Boolean = true,
 ) {
     val exo = player.exoPlayer
     var aspect by remember { mutableFloatStateOf(16f / 9f) }
@@ -127,6 +128,7 @@ fun VideoSurface(
                 view.setStyle(captionStyle(style))
                 view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * style.subtitleSize.scale)
                 view.setBottomPaddingFraction(if (controlsVisible) 0.16f else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
+                view.visibility = if (showSubtitles) android.view.View.VISIBLE else android.view.View.INVISIBLE
             },
             onRelease = { subtitleView = null },
             modifier = Modifier.size(with(density) { subtitleWidth.toDp() }, with(density) { subtitleHeight.toDp() }),
@@ -134,7 +136,10 @@ fun VideoSurface(
         // ASS / SSA (libass): same frame as the other subtitles; plain bottom lines rise above the controls.
         AndroidView(
             factory = { context -> AssSubtitleView(context).apply { attach(player.assSubtitles) } },
-            update = { player.assSubtitles.setLinePosition(if (controlsVisible) ASS_LIFT_WITH_CONTROLS else 0.0) },
+            update = { view ->
+                player.assSubtitles.setLinePosition(if (controlsVisible) ASS_LIFT_WITH_CONTROLS else 0.0)
+                view.visibility = if (showSubtitles) android.view.View.VISIBLE else android.view.View.INVISIBLE
+            },
             onRelease = { it.attach(null) },
             modifier = Modifier.size(with(density) { subtitleWidth.toDp() }, with(density) { subtitleHeight.toDp() }),
         )
