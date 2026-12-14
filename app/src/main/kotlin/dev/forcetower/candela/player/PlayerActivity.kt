@@ -39,7 +39,7 @@ class PlayerActivity : ComponentActivity() {
         super.onNewIntent(intent)
         // singleTask: a new item replaces the current one.
         setIntent(intent)
-        recreate()
+        viewModel.open(sourceFrom(intent))
     }
 
     override fun onStop() {

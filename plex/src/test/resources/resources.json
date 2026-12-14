@@ -3,4 +3,5 @@
     {"protocol":"http","address":"127.0.0.1","port":9,"uri":"http://127.0.0.1:9","local":true,"relay":false,"IPv6":false},
     {"protocol":"http","address":"127.0.0.1","port":0,"uri":"{{REACHABLE}}","local":true,"relay":false,"IPv6":false},
     {"protocol":"https","address":"relay","port":443,"uri":"https://relay.invalid:443","local":false,"relay":true,"IPv6":false}]},
- {"name":"My Phone","product":"Plex for Android","clientIdentifier":"phone-1","provides":"client,player","connections":[]}]
+ {"name":"My Phone","product":"Plex for Android","clientIdentifier":"phone-1","provides":"client,player","connections":[]},
+ {"name":"Odd Server","product":"Plex Media Server","clientIdentifier":"machine-2","provides":"player","owned":false,"presence":false,"connections":[]}]

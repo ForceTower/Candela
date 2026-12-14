@@ -75,6 +75,15 @@ private fun LibraryNavHost(server: PlexServerClient) {
         )
     }
 
+    val pendingOpen = LocalContext.current.appContainer.pendingOpen
+    val pending by pendingOpen.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(pending) {
+        pending?.let {
+            backStack.add(Route.Detail(it))
+            pendingOpen.value = null
+        }
+    }
+
     NavDisplay(
         backStack = backStack,
         onBack = { back() },

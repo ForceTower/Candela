@@ -18,6 +18,9 @@ class PlexServerClient(
 
     suspend fun identity(): MediaContainer = get("identity")
 
+    /** Server root: includes the server's friendly name. */
+    suspend fun serverInfo(): MediaContainer = get("")
+
     suspend fun sections(): List<PlexDirectory> = get("library/sections").directories
 
     suspend fun sectionItems(

@@ -48,6 +48,9 @@ class AppContainer(val context: Context) {
     ).also { identity = it }
 
     val session = SessionRepository(settings, http, ::identity, appScope)
+
+    /** An item to open once the library UI is ready (deep links / debug automation). */
+    val pendingOpen = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 }
 
 class CandelaApplication : Application(), SingletonImageLoader.Factory {

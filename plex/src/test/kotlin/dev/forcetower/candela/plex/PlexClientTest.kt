@@ -91,11 +91,11 @@ class PlexClientTest {
         val resources = fixture("resources.json").replace("{{REACHABLE}}", reachable)
         server.enqueue(json(resources))
         val servers = tv.servers("account-token")
-        assertEquals(listOf("Mac mini"), servers.map { it.name })
+        assertEquals(listOf("Mac mini", "Odd Server"), servers.map { it.name })
 
         // The unreachable local connection (port 9) fails; the reachable one wins over the relay.
         server.enqueue(json("""{"MediaContainer":{"size":0,"machineIdentifier":"abc"}}"""))
-        val connection = tv.selectConnection(servers.single(), timeoutMs = 1_000)
+        val connection = tv.selectConnection(servers.first(), timeoutMs = 1_000)
         assertNotNull(connection)
         assertEquals(reachable, connection!!.baseUrl)
         assertEquals("server-token", connection.token)

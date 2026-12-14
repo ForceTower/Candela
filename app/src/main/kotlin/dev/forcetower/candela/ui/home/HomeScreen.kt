@@ -82,7 +82,11 @@ class HomeViewModel(private val server: PlexServerClient) : ViewModel() {
                 val sections = server.sections().filter { it.type == "movie" || it.type == "show" }
                 val continueWatching = async { runCatching { server.continueWatching() }.getOrDefault(emptyList()) }
                 val rows = sections.map { section ->
-                    async { LibraryRow(section, runCatching { server.recentlyAdded(section.key) }.getOrDefault(emptyList())) }
+                    async {
+                        val items = runCatching { server.recentlyAdded(section.key, size = 40) }.getOrDefault(emptyList())
+                        // Show libraries return episodes: one card per show, newest first.
+                        LibraryRow(section, items.distinctBy { it.grandparentRatingKey ?: it.parentRatingKey ?: it.ratingKey }.take(20))
+                    }
                 }
                 HomeContent(sections, continueWatching.await(), rows.awaitAll().filter { it.items.isNotEmpty() })
             }
@@ -174,13 +178,16 @@ private fun HomeContentList(
             item(key = "row-${row.section.key}") {
                 HorizontalRow(row.items, key = { it.ratingKey }) { item ->
                     val isEpisode = item.type == "episode"
+                    val showKey = item.grandparentRatingKey ?: item.parentRatingKey
                     PosterCard(
                         title = if (isEpisode) item.grandparentTitle ?: item.title else item.title,
                         subtitle = item.subtitle,
                         imageUrl = server.imageUrl(if (isEpisode) item.grandparentThumb ?: item.thumb else item.thumb, 240, 360),
                         width = 120.dp,
                         watched = item.isWatched,
-                        onClick = { onOpenItem(item) },
+                        onClick = {
+                            if (isEpisode && showKey != null) onOpenItem(PlexMetadata(ratingKey = showKey, type = "show")) else onOpenItem(item)
+                        },
                     )
                 }
             }

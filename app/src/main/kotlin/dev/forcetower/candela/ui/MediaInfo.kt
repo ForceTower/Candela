@@ -25,7 +25,7 @@ object MediaInfo {
     fun badges(media: PlexMedia, capabilities: DeviceCapabilities?): List<MediaBadge> {
         val streams = media.parts.firstOrNull()?.streams.orEmpty()
         val video = streams.firstOrNull { it.isVideo }
-        val audio = streams.firstOrNull { it.isAudio && it.selected } ?: streams.firstOrNull { it.isAudio }
+        val audio = streams.filter { it.isAudio }.maxByOrNull(::audioRank)
         return buildList {
             resolution(media)?.let { add(MediaBadge(it)) }
             video?.let { hdrBadge(it, capabilities) }?.let(::add)
@@ -50,6 +50,13 @@ object MediaInfo {
             "arib-std-b67" -> MediaBadge("HLG", highlight = true)
             else -> null
         }
+    }
+
+    /** Ranks audio tracks so badges show the best one in the file (Atmos / DTS:X, then lossless, then channels). */
+    fun audioRank(audio: PlexStream): Int {
+        val profile = audio.profile.orEmpty().lowercase()
+        val lossless = audio.codec in setOf("truehd", "flac", "pcm", "alac") || profile == "ma" || "ma " in "$profile "
+        return (if (isImmersive(audio)) 1000 else 0) + (if (lossless) 100 else 0) + (audio.channels ?: 0)
     }
 
     fun isImmersive(audio: PlexStream): Boolean {

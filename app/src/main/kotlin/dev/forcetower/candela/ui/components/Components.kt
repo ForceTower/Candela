@@ -68,9 +68,9 @@ fun PosterCard(
     onClick: () -> Unit,
 ) {
     Column(
+        // Only the artwork is rounded: clipping the whole card would shave the text's first glyph.
         modifier
             .then(if (width != null) Modifier.width(width) else Modifier)
-            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(bottom = 4.dp),
     ) {
@@ -113,8 +113,8 @@ fun LandscapeCard(
     Column(
         modifier
             .width(width)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .padding(bottom = 4.dp),
     ) {
         Box {
             Artwork(

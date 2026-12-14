@@ -53,7 +53,7 @@ class ServerPickerViewModel(private val session: SessionRepository) : ViewModel(
     fun load() = viewModelScope.launch {
         mutableUi.value = ServerPickerUi()
         mutableUi.value = runCatching { session.servers() }.fold(
-            onSuccess = { ServerPickerUi(Loadable.Data(it.sortedWith(compareByDescending<PlexResource> { r -> r.owned }.thenBy { r -> r.name }))) },
+            onSuccess = { ServerPickerUi(Loadable.Data(it.sortedWith(compareByDescending<PlexResource> { r -> r.owned }.thenByDescending { r -> r.presence }.thenBy { r -> r.name }))) },
             onFailure = { ServerPickerUi(Loadable.Error(it.userMessage())) },
         )
     }
@@ -101,6 +101,7 @@ fun ServerPickerScreen() {
                                     Text(
                                         when {
                                             failed -> "Couldn't reach this server"
+                                            !server.presence -> if (server.owned) "Your server · offline" else "Shared with you · offline"
                                             server.owned -> "Your server · ${server.platform.orEmpty()}"
                                             else -> "Shared with you"
                                         },

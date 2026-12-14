@@ -20,6 +20,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import dev.forcetower.candela.data.SessionState
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -48,13 +51,24 @@ data class TrackOption(
 
 data class TrackMenu(val audio: List<TrackOption> = emptyList(), val subtitles: List<TrackOption> = emptyList())
 
-class PlayerViewModel(private val container: AppContainer, private val source: PlaybackSource) : ViewModel() {
-    private val server: PlexServerClient? = container.session.currentServer
+class PlayerViewModel(private val container: AppContainer, initialSource: PlaybackSource) : ViewModel() {
+    // Resolved in loadPlex: the session may still be restoring when the player is the first
+    // screen (process recreation, deep links).
+    @Volatile private var server: PlexServerClient? = container.session.currentServer
+
+    /** Adds the Plex headers of whichever server is active to every media request. */
+    private val mediaHttp = container.http.newBuilder().addInterceptor { chain ->
+        val request = chain.request().newBuilder().apply {
+            server?.requestHeaders?.forEach { (name, value) -> header(name, value) }
+        }.build()
+        chain.proceed(request)
+    }.build()
+
     val player: CandelaPlayer = CandelaPlayer.create(
         context = container.context,
         capabilities = container.capabilities,
-        httpClient = container.http,
-        requestHeaders = server?.requestHeaders.orEmpty(),
+        httpClient = mediaHttp,
+        requestHeaders = emptyMap(),
     ) { container.playbackSettings.value }
 
     private val mutableUi = MutableStateFlow(PlayerUi())
@@ -88,19 +102,42 @@ class PlayerViewModel(private val container: AppContainer, private val source: P
         }
     }
 
+    private var source: PlaybackSource = initialSource
+    private var loadJob: Job? = null
+
     init {
         player.exoPlayer.addListener(listener)
-        when (source) {
+        open(initialSource)
+    }
+
+    /** Starts playing [newSource], replacing whatever is playing (e.g. a new intent). */
+    fun open(newSource: PlaybackSource) {
+        if (item != null) report(PlexServerClient.PlaybackState.STOPPED)
+        reporterJob?.cancel()
+        loadJob?.cancel()
+        source = newSource
+        item = null
+        part = null
+        appliedPlexSelection = false
+        scrobbled = false
+        mutableTracks.value = TrackMenu()
+        player.exoPlayer.trackSelectionParameters = player.exoPlayer.trackSelectionParameters.buildUpon()
+            .clearOverrides()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .build()
+        when (newSource) {
             is PlaybackSource.Local -> {
-                mutableUi.value = PlayerUi(title = source.uri.lastPathSegment ?: "Video")
-                player.play(MediaRequest(uri = source.uri.toString()))
+                mutableUi.value = PlayerUi(title = newSource.uri.lastPathSegment ?: "Video")
+                player.play(MediaRequest(uri = newSource.uri.toString()))
             }
-            is PlaybackSource.Plex -> loadPlex(source)
+            is PlaybackSource.Plex -> loadJob = loadPlex(newSource)
         }
     }
 
     private fun loadPlex(source: PlaybackSource.Plex) = viewModelScope.launch {
-        val server = server ?: run {
+        val server = server ?: withTimeoutOrNull(15_000) {
+            container.session.state.first { it !is SessionState.Loading } as? SessionState.Ready
+        }?.server?.also { server = it } ?: run {
             mutableUi.value = PlayerUi(loading = false, error = "Not connected to a Plex server")
             return@launch
         }

@@ -14,6 +14,7 @@ data class MediaContainer(
     val title1: String? = null,
     val title2: String? = null,
     val machineIdentifier: String? = null,
+    val friendlyName: String? = null,
     val librarySectionID: Int? = null,
     @SerialName("Metadata") val metadata: List<PlexMetadata> = emptyList(),
     @SerialName("Directory") val directories: List<PlexDirectory> = emptyList(),
@@ -191,7 +192,9 @@ data class PlexResource(
     val presence: Boolean = false,
     val connections: List<PlexConnection> = emptyList(),
 ) {
-    val isServer: Boolean get() = provides.split(',').any { it.trim() == "server" }
+    /** plex.tv sometimes reports a server's `provides` as just "player", so also trust the product. */
+    val isServer: Boolean
+        get() = provides.split(',').any { it.trim() == "server" } || product == "Plex Media Server"
 }
 
 @Serializable

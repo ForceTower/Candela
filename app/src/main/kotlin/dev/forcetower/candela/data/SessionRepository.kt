@@ -47,6 +47,15 @@ class SessionRepository(
             account != null -> SessionState.ChoosingServer(account)
             else -> SessionState.SignedOut
         }
+        // Manual connections: pick up the server's friendly name (talks to the server only).
+        if (saved != null && account == null && saved.name == "Plex") {
+            val name = runCatching { serverClient(saved).serverInfo().friendlyName }.getOrNull()
+            if (!name.isNullOrBlank()) {
+                val named = saved.copy(name = name)
+                settings.saveServer(named)
+                mutableState.value = SessionState.Ready(null, serverClient(named))
+            }
+        }
         // Addresses change (DHCP, remote access): re-resolve the best connection in the background.
         if (saved != null && account != null && saved.machineIdentifier.isNotEmpty()) {
             val refreshed = withTimeoutOrNull(8_000) {
@@ -88,11 +97,12 @@ class SessionRepository(
         val trimmed = url.trim().trimEnd('/')
         val probe = serverClient(ServerConnection(trimmed, token.trim(), "", "Plex"))
         val identity = probe.identity()
+        val info = runCatching { probe.serverInfo() }.getOrNull()
         val connection = ServerConnection(
             baseUrl = trimmed,
             token = token.trim(),
             machineIdentifier = identity.machineIdentifier.orEmpty(),
-            name = "Plex",
+            name = info?.friendlyName ?: "Plex",
             isLocal = true,
         )
         settings.saveServer(connection)

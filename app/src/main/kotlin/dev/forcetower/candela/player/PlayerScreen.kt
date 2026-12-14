@@ -12,9 +12,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -42,7 +42,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -148,6 +147,11 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                     player = exo
                 }
             },
+            update = { view ->
+                view.subtitleView?.setBottomPaddingFraction(
+                    if (controlsVisible) 0.16f else androidx.media3.ui.SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION,
+                )
+            },
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
         )
@@ -189,6 +193,17 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
             )
         }
 
+        AnimatedVisibility(showTracks, enter = fadeIn(), exit = fadeOut()) {
+            TrackPanel(
+                menu = tracks,
+                onSelect = { option, type ->
+                    vm.select(option, type)
+                    showTracks = false
+                },
+                onDismiss = { showTracks = false },
+            )
+        }
+
         if (showInfo) {
             val diagnostics by vm.player.diagnostics.snapshot.collectAsStateWithLifecycle()
             InfoOverlay(diagnostics, bufferedMs = exo.totalBufferedDuration, Modifier.align(Alignment.TopEnd))
@@ -211,16 +226,6 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
         }
     }
 
-    if (showTracks) {
-        TrackSheet(
-            menu = tracks,
-            onSelect = { option, type ->
-                vm.select(option, type)
-                showTracks = false
-            },
-            onDismiss = { showTracks = false },
-        )
-    }
 }
 
 @Composable
@@ -316,7 +321,12 @@ private fun InfoOverlay(d: dev.forcetower.candela.player.DiagnosticsSnapshot, bu
     val audio = d.audioFormat
     val dv = d.dolbyVision
     val hdr = when (dv.state) {
-        DolbyVisionSession.State.CONVERTED_HDR10_PLUS -> "Dolby Vision P${dv.profile} → HDR10+ (${dv.stats?.hdr10PlusInjected ?: 0} frames)"
+        DolbyVisionSession.State.CONVERTED_HDR10_PLUS ->
+            if ((dv.stats?.nativeHdr10PlusUnits?.get() ?: 0L) > 0L) {
+                "Dolby Vision P${dv.profile} → HDR10 base + studio HDR10+"
+            } else {
+                "Dolby Vision P${dv.profile} → HDR10+ (${dv.stats?.hdr10PlusInjected ?: 0} frames)"
+            }
         DolbyVisionSession.State.CONVERTED_HDR10 -> "Dolby Vision P${dv.profile} → HDR10"
         DolbyVisionSession.State.NATIVE -> "Dolby Vision (native)"
         DolbyVisionSession.State.UNSUPPORTED -> "Dolby Vision P${dv.profile} (unsupported)"
@@ -354,16 +364,39 @@ private fun InfoOverlay(d: dev.forcetower.candela.player.DiagnosticsSnapshot, bu
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Two-column audio / subtitle picker, sized for landscape. */
 @Composable
-private fun TrackSheet(menu: TrackMenu, onSelect: (TrackOption, Int) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        LazyColumn(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
-            item { SheetHeader("Audio") }
-            items(menu.audio) { option -> TrackRow(option) { onSelect(option, C.TRACK_TYPE_AUDIO) } }
-            item { SheetHeader("Subtitles") }
-            items(menu.subtitles) { option -> TrackRow(option) { onSelect(option, C.TRACK_TYPE_TEXT) } }
+private fun TrackPanel(menu: TrackMenu, onSelect: (TrackOption, Int) -> Unit, onDismiss: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(24.dp)
+                .widthIn(max = 980.dp)
+                .fillMaxHeight(0.85f)
+                .pointerInput(Unit) { detectTapGestures { } },
+        ) {
+            Row(Modifier.padding(vertical = 8.dp)) {
+                TrackColumn("Audio", menu.audio, Modifier.weight(1f)) { onSelect(it, C.TRACK_TYPE_AUDIO) }
+                TrackColumn("Subtitles", menu.subtitles, Modifier.weight(1f)) { onSelect(it, C.TRACK_TYPE_TEXT) }
+            }
         }
+    }
+}
+
+@Composable
+private fun TrackColumn(title: String, options: List<TrackOption>, modifier: Modifier, onSelect: (TrackOption) -> Unit) {
+    LazyColumn(modifier) {
+        item { SheetHeader(title) }
+        items(options) { option -> TrackRow(option) { onSelect(option) } }
     }
 }
 
