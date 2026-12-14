@@ -322,6 +322,10 @@ private fun InfoOverlay(vm: PlayerViewModel, d: dev.forcetower.candela.player.Di
         "Decoder" to (d.videoDecoder ?: "—"),
         "HDR" to hdr,
         dv.stats?.lastLevel1?.let { "Shot" to "L1 min ${it.minPq} max ${it.maxPq} avg ${it.avgPq}" },
+        vm.player.videoOutput.renderer?.let {
+            val t = vm.player.videoOutput.timeline
+            "RPU" to "own ${t.exactFrames} · nearest ${t.nearestFrames} · none ${t.unmatchedFrames}"
+        },
         "Audio" to listOfNotNull(audio?.sampleMimeType?.substringAfter('/'), audio?.channelCount?.let { MediaInfo.channelLayout(it) }).joinToString(" "),
         "Decoder" to (d.audioDecoder ?: "—"),
         "Output" to (d.audioOutputDescription ?: "—"),

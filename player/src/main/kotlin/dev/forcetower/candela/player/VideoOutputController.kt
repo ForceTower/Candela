@@ -44,6 +44,9 @@ class VideoOutputController(private val player: ExoPlayer, private val dolbyVisi
     /** The GPU renderer while reshaping (for diagnostics). */
     val renderer: DoviGlRenderer? get() = reshaper
 
+    /** Which reshaping parameters reached which frames (for diagnostics). */
+    val timeline get() = dolbyVision.timeline
+
     init {
         dolbyVision.onReshapeRequired = { handler.post { enableReshaping() } }
     }

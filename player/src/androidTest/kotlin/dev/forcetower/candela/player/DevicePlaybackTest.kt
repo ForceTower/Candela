@@ -55,11 +55,24 @@ class DevicePlaybackTest {
                 it.play(MediaRequest(uri = DeviceTestArgs.baseUrl + case.partKey, title = name, startPositionMs = 120_000))
             }
         }
+        // Like the app's video view: the GPU path (profile 5) gets a surface the decoder never held.
+        var gpuSurface: OffscreenSurface? = null
+        fun output() = gpuSurface ?: surface
+        fun followRoute() {
+            if (gpuSurface != null) return
+            val reshaping = handler.await { player.videoOutput.reshapingState.value }
+            if (reshaping) {
+                val fresh = OffscreenSurface()
+                gpuSurface = fresh
+                handler.await { player.videoOutput.setDisplaySurface(fresh.surface, 1920, 1080) }
+            }
+        }
         try {
             // Wait for playback to start (or fail).
             val startDeadline = SystemClock.elapsedRealtime() + 45_000
             var started = false
             while (SystemClock.elapsedRealtime() < startDeadline) {
+                followRoute()
                 val (state, playing, error) = handler.await {
                     Triple(player.exoPlayer.playbackState, player.exoPlayer.isPlaying, player.exoPlayer.playerError)
                 }
@@ -87,7 +100,8 @@ class DevicePlaybackTest {
                 SystemClock.sleep(3_000)
             }
             val startMs = handler.await { player.exoPlayer.currentPosition }
-            val framesAtStart = surface.frames.get()
+            followRoute()
+            val framesAtStart = output().frames.get()
             if (started) SystemClock.sleep(DeviceTestArgs.seconds * 1000L)
 
             return handler.await {
@@ -97,9 +111,13 @@ class DevicePlaybackTest {
                 val v = exo.videoDecoderCounters
                 val dv = d.dolbyVision
                 val playedMs = exo.currentPosition - startMs
-                val frames = surface.frames.get() - framesAtStart
+                val frames = output().frames.get() - framesAtStart
                 val fps = if (playedMs > 0) frames * 1000.0 / playedMs else 0.0
-                val ok = started && exo.playerError == null && frames > 0
+                val timeline = player.videoOutput.timeline
+                // Profile 5: (nearly) every frame must be reshaped with its own RPU.
+                val reshapedOk = player.videoOutput.renderer == null ||
+                    timeline.exactFrames.get() >= 0.95 * (timeline.exactFrames.get() + timeline.nearestFrames.get() + timeline.unmatchedFrames.get())
+                val ok = started && exo.playerError == null && frames > 0 && reshapedOk
                 buildString {
                     append(if (ok) "OK" else "FAIL")
                     append(" | video=${d.videoDecoder} ${d.videoFormat?.sampleMimeType} ${d.videoFormat?.codecs} ${d.videoFormat?.width}x${d.videoFormat?.height}")
@@ -112,6 +130,7 @@ class DevicePlaybackTest {
                         if (s != null) append(" rpus=${s.rpusParsed} err=${s.rpuErrors} hdr10+=${s.hdr10PlusInjected} el=${s.enhancementLayerNalsDropped} L1=${s.lastLevel1}")
                         player.videoOutput.renderer?.let { r ->
                             append(" gpu=${r.framesRendered} noParams=${r.framesWithoutParams} hdrOut=${r.hdrOutput}")
+                            append(" rpuFrames exact=${timeline.exactFrames} nearest=${timeline.nearestFrames} unmatched=${timeline.unmatchedFrames}")
                         }
                     }
                     exo.playerError?.let { append(" | ERROR ${it.errorCodeName}: ${it.cause?.message ?: it.message}") }
@@ -120,6 +139,7 @@ class DevicePlaybackTest {
         } finally {
             handler.await { player.release() }
             surface.close()
+            gpuSurface?.close()
             thread.quitSafely()
         }
     }

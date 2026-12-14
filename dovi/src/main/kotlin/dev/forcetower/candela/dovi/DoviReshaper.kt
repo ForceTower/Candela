@@ -34,6 +34,23 @@ class DoviReshapeParams(
     val maxCll: Int = 0,
     val maxFall: Int = 0,
 ) {
+    /** Whether [other] reconstructs pixels exactly as this does (frames of one shot usually do). */
+    fun sameReshaping(other: DoviReshapeParams): Boolean =
+        this === other || (
+            pivots.contentDeepEquals(other.pivots) &&
+                method.contentDeepEquals(other.method) &&
+                polyCoef.contentDeepEquals(other.polyCoef) &&
+                mmrOrder.contentDeepEquals(other.mmrOrder) &&
+                mmrConstant.contentDeepEquals(other.mmrConstant) &&
+                mmrCoef.contentDeepEquals(other.mmrCoef) &&
+                nonlinear.contentEquals(other.nonlinear) &&
+                nonlinearOffset.contentEquals(other.nonlinearOffset) &&
+                lmsToRgb.contentEquals(other.lmsToRgb) &&
+                sourceMaxPq == other.sourceMaxPq &&
+                maxCll == other.maxCll &&
+                maxFall == other.maxFall
+            )
+
     companion object {
         /** Inverse of the BT.2020-referred Hunt-Pointer-Estevez LMS matrix Dolby Vision outputs. */
         private val DOVI_LMS2RGB = floatArrayOf(
