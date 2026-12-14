@@ -1,5 +1,10 @@
 package dev.forcetower.candela.data
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
+import dev.forcetower.candela.plex.GdmDiscovery
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import dev.forcetower.candela.plex.PlexClientIdentity
 import dev.forcetower.candela.plex.PlexException
 import dev.forcetower.candela.plex.PlexResource
@@ -57,17 +62,39 @@ class SessionRepository(
             }
         }
         // Addresses change (DHCP, remote access): re-resolve the best connection in the background.
-        if (saved != null && account != null && saved.machineIdentifier.isNotEmpty()) {
-            val refreshed = withTimeoutOrNull(8_000) {
-                runCatching {
-                    val resource = plexTv().servers(account.token).firstOrNull { it.clientIdentifier == saved.machineIdentifier }
-                    resource?.let { plexTv().selectConnection(it) }
-                }.getOrNull()
-            }
-            if (refreshed != null && refreshed != saved) {
-                settings.saveServer(refreshed)
-                mutableState.value = SessionState.Ready(account, serverClient(refreshed))
-            }
+        refreshConnection()
+    }
+
+    private val refreshLock = Mutex()
+
+    /**
+     * Re-picks the best address of the current server: the local network when the phone can reach
+     * it, else the internet, else Plex's relay. Called at start and whenever the phone's network
+     * changes, so moving onto (or off) the server's Wi-Fi switches the address. The server client
+     * is updated in place, so open screens keep working (new requests use the new address).
+     */
+    suspend fun refreshConnection() = refreshLock.withLock {
+        val account = settings.account.first() ?: return@withLock
+        val saved = settings.server.first() ?: return@withLock
+        if (saved.machineIdentifier.isEmpty()) return@withLock
+        val refreshed = withTimeoutOrNull(10_000) {
+            runCatching {
+                coroutineScope {
+                    val lan = async { GdmDiscovery.discover() }
+                    val tv = plexTv()
+                    val resource = tv.servers(account.token).firstOrNull { it.clientIdentifier == saved.machineIdentifier }
+                    resource?.let { tv.selectConnection(it, lan.await()) }
+                }
+            }.getOrNull()
+        } ?: return@withLock
+        // The server may have been switched meanwhile.
+        if (refreshed == saved || settings.server.first() != saved) return@withLock
+        settings.saveServer(refreshed)
+        val current = (mutableState.value as? SessionState.Ready)?.server
+        if (current != null && current.connection.machineIdentifier == refreshed.machineIdentifier) {
+            current.updateConnection(refreshed)
+        } else {
+            mutableState.value = SessionState.Ready(account, serverClient(refreshed))
         }
     }
 
@@ -86,7 +113,7 @@ class SessionRepository(
 
     /** Probes the server's connections and makes the best one active. */
     suspend fun selectServer(resource: PlexResource): Boolean {
-        val connection = plexTv().selectConnection(resource) ?: return false
+        val connection = plexTv().selectConnection(resource, GdmDiscovery.discover()) ?: return false
         settings.saveServer(connection)
         mutableState.value = SessionState.Ready(settings.account.first(), serverClient(connection))
         return true

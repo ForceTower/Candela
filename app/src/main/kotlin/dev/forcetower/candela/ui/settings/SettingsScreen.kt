@@ -1,5 +1,6 @@
 package dev.forcetower.candela.ui.settings
 
+import dev.forcetower.candela.data.LocalNetworkAccess
 import dev.forcetower.candela.ui.components.listPadding
 import dev.forcetower.candela.ui.components.FadingTopAppBar
 import androidx.compose.foundation.layout.safeDrawing
@@ -62,7 +63,8 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
-    val container = LocalContext.current.appContainer
+    val context = LocalContext.current
+    val container = context.appContainer
     val settings by container.playbackSettings.collectAsStateWithLifecycle()
     val player by container.playerPreferences.collectAsStateWithLifecycle()
     val capabilities = container.capabilities
@@ -199,7 +201,29 @@ fun SettingsScreen(onBack: () -> Unit) {
             Info("Display HDR", hdrTypes(capabilities.displayHdrTypes))
 
             Header("Server")
-            Info(server.connection.name, server.connection.baseUrl + if (server.connection.isRelay) " (relay)" else "")
+            Info(
+                server.connection.name,
+                server.connection.baseUrl + when {
+                    server.connection.isRelay -> " (Plex relay)"
+                    server.connection.isLocal -> " (local network)"
+                    else -> " (internet)"
+                },
+            )
+            if (LocalNetworkAccess.isRequired(context)) {
+                val granted = LocalNetworkAccess.isGranted(context)
+                ListItem(
+                    headlineContent = { Text("Local network access") },
+                    supportingContent = {
+                        Text(if (granted) "Allowed: the server is used on your Wi-Fi when it's there" else "Not allowed: the server is only reached over the internet. Tap to allow.")
+                    },
+                    modifier = Modifier.clickable(enabled = !granted) {
+                        context.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                .setData(android.net.Uri.fromParts("package", context.packageName, null)),
+                        )
+                    },
+                )
+            }
             ListItem(
                 headlineContent = { Text("Switch server") },
                 modifier = Modifier.clickable { scope.launch { container.session.switchServer() } },

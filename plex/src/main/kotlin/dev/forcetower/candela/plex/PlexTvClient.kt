@@ -77,9 +77,15 @@ class PlexTvClient(
      * Probes the server's connections concurrently and returns the best reachable one:
      * local direct connections first, then remote direct, then relay (bandwidth-limited).
      */
-    suspend fun selectConnection(resource: PlexResource, timeoutMs: Long = 4_000L): ServerConnection? {
+    /**
+     * Probes the server's connections and returns the best one that answers: local before remote
+     * before relay. [lan] adds the server's addresses found by [GdmDiscovery], for networks where
+     * plex.tv lists no reachable local address.
+     */
+    suspend fun selectConnection(resource: PlexResource, lan: List<DiscoveredServer> = emptyList(), timeoutMs: Long = 4_000L): ServerConnection? {
         val token = resource.accessToken ?: return null
-        val candidates = resource.connections.sortedWith(
+        val discovered = lan.filter { it.machineIdentifier == resource.clientIdentifier }.map { it.toConnection() }
+        val candidates = (resource.connections + discovered).distinctBy { it.uri }.sortedWith(
             compareBy<PlexConnection>({ it.relay }, { !it.local }, { it.ipv6 }, { it.protocol != "https" }),
         )
         if (candidates.isEmpty()) return null

@@ -2,6 +2,9 @@ package dev.forcetower.candela
 
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.os.Build
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -15,7 +18,10 @@ import dev.forcetower.candela.player.PlaybackSettings
 import dev.forcetower.candela.plex.PlexClientIdentity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -77,6 +83,31 @@ class CandelaApplication : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         container = AppContainer(applicationContext)
         container.session.restore()
+        watchNetwork()
+    }
+
+    /**
+     * Moving between networks (onto the server's Wi-Fi, off it, onto mobile data) changes which of
+     * the server's addresses works best; re-pick it once the new network has settled.
+     */
+    private fun watchNetwork() {
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
+        var lastAddresses: String? = null
+        var pending: Job? = null
+        connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                val addresses = linkProperties.linkAddresses.joinToString { it.toString() }
+                if (addresses == lastAddresses) return
+                val first = lastAddresses == null
+                lastAddresses = addresses
+                if (first) return // The network the app started on: restore() already resolved it.
+                pending?.cancel()
+                pending = container.appScope.launch {
+                    delay(2_000)
+                    container.session.refreshConnection()
+                }
+            }
+        })
     }
 
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)

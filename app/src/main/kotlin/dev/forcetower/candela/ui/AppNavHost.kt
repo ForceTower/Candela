@@ -1,5 +1,11 @@
 package dev.forcetower.candela.ui
 
+import dev.forcetower.candela.data.LocalNetworkAccess
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -49,14 +55,23 @@ sealed interface Route : NavKey {
 
 @Composable
 fun AppRoot() {
-    val session = LocalContext.current.appContainer.session
+    val context = LocalContext.current
+    val session = context.appContainer.session
     val state by session.state.collectAsStateWithLifecycle()
+    // Local network access first: sign-in, server choice and playback all prefer the home network.
+    val scope = rememberCoroutineScope()
+    val localNetwork = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scope.launch { session.refreshConnection() }
+    }
+    LaunchedEffect(Unit) {
+        if (!LocalNetworkAccess.isGranted(context)) localNetwork.launch(LocalNetworkAccess.PERMISSION)
+    }
     when (val s = state) {
         SessionState.Loading -> LoadingState()
         SessionState.SignedOut -> SignInScreen()
         is SessionState.ChoosingServer -> ServerPickerScreen()
         // A new server gets a fresh back stack.
-        is SessionState.Ready -> key(s.server.connection.baseUrl, s.server.connection.machineIdentifier) {
+        is SessionState.Ready -> key(s.server) {
             CompositionLocalProvider(LocalServer provides s.server) { LibraryNavHost(s.server) }
         }
     }

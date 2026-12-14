@@ -5,13 +5,26 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-/** Plex Media Server API for one resolved [ServerConnection]. */
+/**
+ * Plex Media Server API for one server, through its current [ServerConnection]. The connection
+ * can change (the phone moved between the server's network and the internet) without replacing
+ * the client: requests made after [updateConnection] use the new address.
+ */
 class PlexServerClient(
     private val http: OkHttpClient,
     private val identity: PlexClientIdentity,
-    val connection: ServerConnection,
+    connection: ServerConnection,
 ) {
-    private val base: HttpUrl = connection.baseUrl.toHttpUrl()
+    @Volatile var connection: ServerConnection = connection
+        private set
+
+    private val base: HttpUrl get() = connection.baseUrl.toHttpUrl()
+
+    /** Switches to another address of the same server. */
+    fun updateConnection(newConnection: ServerConnection) {
+        require(newConnection.machineIdentifier == connection.machineIdentifier) { "Not the same server" }
+        connection = newConnection
+    }
 
     /** Headers needed for any request to this server (including media downloads by the player). */
     val requestHeaders: Map<String, String> get() = identity.headers(connection.token)

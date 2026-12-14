@@ -114,6 +114,16 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
 
     val preferences = container.playerPreferences
 
+    /** How the server is reached (info overlay): over the internet, a high-bitrate file can outrun the connection. */
+    val connectionLabel: String?
+        get() = server?.connection?.let {
+            when {
+                it.isRelay -> "Plex relay (limited speed)"
+                it.isLocal -> "Local network"
+                else -> "Internet (remote access)"
+            }
+        }
+
     private val mutableUi = MutableStateFlow(PlayerUi())
     val ui = mutableUi.asStateFlow()
     private val mutableTracks = MutableStateFlow(TrackMenu())

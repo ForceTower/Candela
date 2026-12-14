@@ -431,6 +431,7 @@ private fun InfoOverlay(vm: PlayerViewModel, d: dev.forcetower.candela.player.Di
         "Audio" to listOfNotNull(audio?.sampleMimeType?.substringAfter('/'), audio?.channelCount?.let { MediaInfo.channelLayout(it) }).joinToString(" "),
         "Decoder" to (d.audioDecoder ?: "—"),
         "Output" to (d.audioOutputDescription ?: "—"),
+        vm.connectionLabel?.let { "Server" to it },
         "Buffer" to "%.1f s".format(bufferedMs / 1000.0),
         "Dropped" to d.droppedFrames.toString(),
     )
