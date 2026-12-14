@@ -16,6 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -33,7 +35,13 @@ import dev.forcetower.candela.data.SubtitleEdge
  * settings; ASS keeps its own styles and PGS / VobSub are pictures.
  */
 @Composable
-fun VideoSurface(player: CandelaPlayer, controlsVisible: Boolean, style: PlayerPreferences, modifier: Modifier = Modifier) {
+fun VideoSurface(
+    player: CandelaPlayer,
+    controlsVisible: Boolean,
+    style: PlayerPreferences,
+    modifier: Modifier = Modifier,
+    onVideoBounds: (android.graphics.Rect) -> Unit = {},
+) {
     val exo = player.exoPlayer
     var aspect by remember { mutableFloatStateOf(16f / 9f) }
     var subtitleView by remember { mutableStateOf<SubtitleView?>(null) }
@@ -55,7 +63,15 @@ fun VideoSurface(player: CandelaPlayer, controlsVisible: Boolean, style: PlayerP
     }
 
     Box(modifier, contentAlignment = Alignment.Center) {
-        Box(Modifier.aspectRatio(aspect)) {
+        Box(
+            Modifier
+                .aspectRatio(aspect)
+                .onGloballyPositioned { coordinates ->
+                    // Where the picture is, for the picture-in-picture animation.
+                    val b = coordinates.boundsInWindow()
+                    onVideoBounds(android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt()))
+                },
+        ) {
             // A new SurfaceView per route: a surface the decoder rendered into can't be reused
             // by the Dolby Vision GPU path.
             val reshaping by player.videoOutput.reshapingState.collectAsState()

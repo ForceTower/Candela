@@ -1,5 +1,7 @@
 package dev.forcetower.candela.player
 
+import android.app.PendingIntent
+import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
@@ -11,6 +13,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.session.MediaSession
 import dev.forcetower.candela.AppContainer
 import dev.forcetower.candela.PendingOpen
 import dev.forcetower.candela.data.EpisodeEndAction
@@ -89,6 +92,22 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
         httpClient = mediaHttp,
         requestHeaders = emptyMap(),
     ) { container.playbackSettings.value }
+
+    /**
+     * Lets the system see and control playback: picture-in-picture shows its play / pause
+     * buttons from it, and headset / Bluetooth buttons reach the player.
+     */
+    private val mediaSession = MediaSession.Builder(container.context, player.exoPlayer)
+        .setId("candela-player")
+        .setSessionActivity(
+            PendingIntent.getActivity(
+                container.context,
+                0,
+                Intent(container.context, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ),
+        )
+        .build()
 
     val preferences = container.playerPreferences
 
@@ -248,7 +267,8 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
         player.play(
             MediaRequest(
                 uri = server.partUrl(selectedPart),
-                title = meta.title,
+                title = mutableUi.value.title,
+                subtitle = mutableUi.value.subtitle,
                 startPositionMs = source.startMs,
                 externalSubtitles = selectedPart.streams.filter { it.isSubtitle && it.isExternal }.mapNotNull { stream ->
                     ExternalSubtitle(
@@ -568,6 +588,7 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
         report(PlexServerClient.PlaybackState.STOPPED)
         tickerJob?.cancel()
         player.exoPlayer.removeListener(listener)
+        mediaSession.release()
         player.release()
     }
 

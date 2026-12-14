@@ -55,6 +55,7 @@ dependencies {
     implementation(project(":plex"))
 
     implementation(libs.media3.ui)
+    implementation(libs.media3.session)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

@@ -150,7 +150,7 @@ fun MediaRequest.toMediaItem(): MediaItem {
     }
     return MediaItem.Builder()
         .setUri(uri)
-        .setMediaMetadata(MediaMetadata.Builder().setTitle(title).setSubtitle(subtitle).build())
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(title).setSubtitle(subtitle).setArtist(subtitle).build())
         .setSubtitleConfigurations(subtitles)
         .build()
 }

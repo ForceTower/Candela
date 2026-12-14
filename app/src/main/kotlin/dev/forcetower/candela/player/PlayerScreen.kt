@@ -83,7 +83,12 @@ import dev.forcetower.candela.ui.MediaInfo
 import kotlinx.coroutines.delay
 
 @Composable
-fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
+fun PlayerScreen(
+    vm: PlayerViewModel,
+    inPictureInPicture: Boolean,
+    onVideoBounds: (android.graphics.Rect) -> Unit,
+    onBack: () -> Unit,
+) {
     val exo = vm.player.exoPlayer
     val ui by vm.ui.collectAsStateWithLifecycle()
     val tracks by vm.tracks.collectAsStateWithLifecycle()
@@ -150,7 +155,9 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 )
             },
     ) {
-        VideoSurface(vm.player, controlsVisible, preferences, Modifier.fillMaxSize())
+        VideoSurface(vm.player, controlsVisible && !inPictureInPicture, preferences, Modifier.fillMaxSize(), onVideoBounds)
+        // Picture-in-picture: only the picture and its subtitles (the system draws the controls).
+        if (inPictureInPicture) return@Box
 
         if (buffering && ui.error == null) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = Color.White)
