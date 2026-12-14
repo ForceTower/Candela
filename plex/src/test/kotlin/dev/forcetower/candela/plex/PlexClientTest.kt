@@ -47,6 +47,9 @@ class PlexClientTest {
         item!!
         assertEquals("episode", item.type)
         assertEquals("S8 · E1", item.subtitle)
+        assertEquals(listOf("credits", "intro"), item.markers.map { it.type })
+        assertTrue(item.markers.first().final)
+        assertEquals(105567L, item.markers.first { it.isIntro }.endTimeOffset)
         val part = item.media.single().parts.single()
         val video = part.streams.first { it.isVideo }
         assertTrue(video.doviPresent)

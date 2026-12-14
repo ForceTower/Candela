@@ -1,7 +1,7 @@
 {"MediaContainer":{"size":1,"allowSync":true,"identifier":"com.plexapp.plugins.library","librarySectionID":2,"Metadata":[{
 "ratingKey":"7561","key":"/library/metadata/7561","parentRatingKey":"7560","grandparentRatingKey":"7500","type":"episode","title":"Pilot",
 "grandparentTitle":"Example Show","parentTitle":"Season 8","contentRating":"TV-MA","summary":"An example.","index":1,"parentIndex":8,
-"viewCount":1,"thumb":"/library/metadata/7561/thumb/1","duration":3270000,"originallyAvailableAt":"2019-04-14","addedAt":1700000000,
+"viewCount":1,"thumb":"/library/metadata/7561/thumb/1","duration":3270000,"originallyAvailableAt":"2019-04-14","addedAt":1700000000,"Marker":[{"final":true,"id":1,"type":"credits","startTimeOffset":3089104,"endTimeOffset":3187894},{"id":2,"type":"intro","startTimeOffset":990,"endTimeOffset":105567}],
 "Media":[{"id":12918,"duration":3270000,"bitrate":58641,"width":3840,"height":2160,"aspectRatio":1.78,"audioChannels":8,"audioCodec":"truehd",
 "videoCodec":"hevc","videoResolution":"4k","container":"mkv","videoFrameRate":"24p","videoProfile":"main 10",
 "Part":[{"id":12918,"key":"/library/parts/12918/1764897897/file.mkv","duration":3270000,"file":"/media/show.mkv","size":22100000000,"container":"mkv","videoProfile":"main 10",

@@ -41,8 +41,25 @@ class PlexServerClient(
         "X-Plex-Container-Size" to size.toString(),
     ).metadata
 
-    /** Full metadata for one item, including media parts and streams. */
-    suspend fun metadata(ratingKey: String): PlexMetadata? = get("library/metadata/$ratingKey").metadata.firstOrNull()
+    /** Full metadata for one item, including media parts and streams (and intro / credits markers). */
+    suspend fun metadata(ratingKey: String, includeMarkers: Boolean = false): PlexMetadata? =
+        if (includeMarkers) {
+            get("library/metadata/$ratingKey", "includeMarkers" to "1").metadata.firstOrNull()
+        } else {
+            get("library/metadata/$ratingKey").metadata.firstOrNull()
+        }
+
+    /** Every episode of a show, in order. */
+    suspend fun allEpisodes(showRatingKey: String): List<PlexMetadata> = get("library/metadata/$showRatingKey/allLeaves").metadata
+
+    /** The episode after [episode] in its show, or null for the last one (or a non-episode). */
+    suspend fun nextEpisode(episode: PlexMetadata): PlexMetadata? {
+        if (episode.type != "episode") return null
+        val show = episode.grandparentRatingKey ?: return null
+        val episodes = allEpisodes(show)
+        val index = episodes.indexOfFirst { it.ratingKey == episode.ratingKey }
+        return if (index >= 0) episodes.getOrNull(index + 1) else null
+    }
 
     /** Seasons of a show, or episodes of a season. */
     suspend fun children(ratingKey: String): List<PlexMetadata> = get("library/metadata/$ratingKey/children").metadata

@@ -80,6 +80,7 @@ data class PlexMetadata(
     val audienceRating: Double? = null,
     @SerialName("Media") val media: List<PlexMedia> = emptyList(),
     @SerialName("Genre") val genres: List<PlexTag> = emptyList(),
+    @SerialName("Marker") val markers: List<PlexMarker> = emptyList(),
 ) {
     val isWatched: Boolean get() = (viewCount ?: 0) > 0 && (viewOffset ?: 0L) == 0L
 
@@ -97,6 +98,19 @@ data class PlexMetadata(
 
 @Serializable
 data class PlexTag(val tag: String)
+
+/** Intro / credits span detected by Plex (requested with includeMarkers=1). */
+@Serializable
+data class PlexMarker(
+    val type: String,
+    val startTimeOffset: Long,
+    val endTimeOffset: Long,
+    /** The last credits of the episode (as opposed to mid-episode credits). */
+    val final: Boolean = false,
+) {
+    val isIntro: Boolean get() = type == "intro"
+    val isCredits: Boolean get() = type == "credits"
+}
 
 @Serializable
 data class PlexMedia(
