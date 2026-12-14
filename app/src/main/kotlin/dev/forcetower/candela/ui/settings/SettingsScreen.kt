@@ -121,6 +121,20 @@ fun SettingsScreen(onBack: () -> Unit) {
             Picker("Subtitle size", SubtitleSize.entries.map { it to it.label }, player.subtitleSize) { size -> updatePlayer { it.copy(subtitleSize = size) } }
             Picker("Subtitle colour", SubtitleColor.entries.map { it to it.label }, player.subtitleColor) { color -> updatePlayer { it.copy(subtitleColor = color) } }
             Picker("Subtitle style", SubtitleEdge.entries.map { it to it.label }, player.subtitleEdge) { edge -> updatePlayer { it.copy(subtitleEdge = edge) } }
+            val remembered by container.settings.trackMemoryCount.collectAsStateWithLifecycle(0)
+            ListItem(
+                headlineContent = { Text("Forget audio and subtitle choices") },
+                supportingContent = {
+                    Text(
+                        when (remembered) {
+                            0 -> "Nothing remembered yet"
+                            1 -> "Kept for 1 show or movie"
+                            else -> "Kept for $remembered shows and movies"
+                        },
+                    )
+                },
+                modifier = Modifier.clickable(enabled = remembered > 0) { scope.launch { container.settings.clearTrackMemory() } },
+            )
             Text(
                 "A choice made in the player is kept for the rest of the show's episodes.",
                 style = MaterialTheme.typography.bodySmall,

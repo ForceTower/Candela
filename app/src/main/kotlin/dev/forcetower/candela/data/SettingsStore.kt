@@ -50,7 +50,11 @@ class SettingsStore(private val context: Context) {
         val subtitleColor = stringPreferencesKey("subtitle_color")
         val subtitleEdge = stringPreferencesKey("subtitle_edge")
 
-        fun tracks(key: String) = stringPreferencesKey("tracks:$key")
+        fun tracks(key: String) = stringPreferencesKey("$TRACKS_PREFIX$key")
+    }
+
+    private companion object {
+        const val TRACKS_PREFIX = "tracks:"
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -127,6 +131,13 @@ class SettingsStore(private val context: Context) {
 
     suspend fun saveTrackMemory(key: String, memory: TrackMemory) {
         context.dataStore.edit { it[Keys.tracks(key)] = json.encodeToString(memory) }
+    }
+
+    /** How many shows and movies have remembered track choices. */
+    val trackMemoryCount: Flow<Int> = context.dataStore.data.map { p -> p.asMap().keys.count { it.name.startsWith(TRACKS_PREFIX) } }
+
+    suspend fun clearTrackMemory() {
+        context.dataStore.edit { p -> p.asMap().keys.filter { it.name.startsWith(TRACKS_PREFIX) }.forEach { p.remove(it) } }
     }
 
     private inline fun <reified T : Enum<T>> enumOr(name: String?, default: T): T =
