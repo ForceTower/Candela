@@ -20,16 +20,20 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
+import dev.forcetower.candela.data.PlayerPreferences
+import dev.forcetower.candela.data.SubtitleEdge
 
 /**
  * The video picture and its subtitles. The SurfaceView's surface is handed to the player's
  * [VideoOutputController], which either lets the decoder render into it directly or routes
  * frames through the Dolby Vision profile 5 GPU path. Subtitles are drawn by Media3's
- * SubtitleView over the picture (at SDR brightness, even over HDR video).
+ * SubtitleView over the picture (at SDR brightness, even over HDR video), in the style from
+ * settings; ASS keeps its own styles and PGS / VobSub are pictures.
  */
 @Composable
-fun VideoSurface(player: CandelaPlayer, controlsVisible: Boolean, modifier: Modifier = Modifier) {
+fun VideoSurface(player: CandelaPlayer, controlsVisible: Boolean, style: PlayerPreferences, modifier: Modifier = Modifier) {
     val exo = player.exoPlayer
     var aspect by remember { mutableFloatStateOf(16f / 9f) }
     var subtitleView by remember { mutableStateOf<SubtitleView?>(null) }
@@ -79,13 +83,13 @@ fun VideoSurface(player: CandelaPlayer, controlsVisible: Boolean, modifier: Modi
             AndroidView(
                 factory = { context ->
                     SubtitleView(context).apply {
-                        setUserDefaultStyle()
-                        setUserDefaultTextSize()
                         subtitleView = this
                         setCues(exo.currentCues.cues)
                     }
                 },
                 update = { view ->
+                    view.setStyle(captionStyle(style))
+                    view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * style.subtitleSize.scale)
                     view.setBottomPaddingFraction(if (controlsVisible) 0.16f else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
                 },
                 onRelease = { subtitleView = null },
@@ -94,3 +98,16 @@ fun VideoSurface(player: CandelaPlayer, controlsVisible: Boolean, modifier: Modi
         }
     }
 }
+
+private fun captionStyle(style: PlayerPreferences) = CaptionStyleCompat(
+    style.subtitleColor.argb,
+    if (style.subtitleEdge == SubtitleEdge.BOX) 0xB3000000.toInt() else android.graphics.Color.TRANSPARENT,
+    android.graphics.Color.TRANSPARENT,
+    when (style.subtitleEdge) {
+        SubtitleEdge.OUTLINE -> CaptionStyleCompat.EDGE_TYPE_OUTLINE
+        SubtitleEdge.SHADOW -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
+        SubtitleEdge.BOX -> CaptionStyleCompat.EDGE_TYPE_NONE
+    },
+    android.graphics.Color.BLACK,
+    null,
+)

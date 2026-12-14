@@ -10,6 +10,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +44,13 @@ import dev.forcetower.candela.BuildConfig
 import dev.forcetower.candela.appContainer
 import dev.forcetower.candela.player.DolbyAudioDecoder
 import dev.forcetower.candela.player.DolbyVisionMode
+import dev.forcetower.candela.data.EpisodeEndAction
+import dev.forcetower.candela.data.PlayerPreferences
+import dev.forcetower.candela.data.SubtitleColor
+import dev.forcetower.candela.data.SubtitleEdge
+import dev.forcetower.candela.data.SubtitleMode
+import dev.forcetower.candela.data.SubtitleSize
+import dev.forcetower.candela.player.Languages
 import dev.forcetower.candela.ui.LocalServer
 import kotlinx.coroutines.launch
 
@@ -44,6 +59,7 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(onBack: () -> Unit) {
     val container = LocalContext.current.appContainer
     val settings by container.playbackSettings.collectAsStateWithLifecycle()
+    val player by container.playerPreferences.collectAsStateWithLifecycle()
     val capabilities = container.capabilities
     val server = LocalServer.current
     val scope = rememberCoroutineScope()
@@ -62,6 +78,56 @@ fun SettingsScreen(onBack: () -> Unit) {
                 .padding(padding)
                 .verticalScroll(rememberScrollState()),
         ) {
+            fun updatePlayer(transform: (PlayerPreferences) -> PlayerPreferences) {
+                scope.launch { container.settings.updatePlayer(transform) }
+            }
+
+            Header("Playback")
+            Toggle("Skip intros", "Jump past an intro when playback reaches it", player.skipIntros) { on -> updatePlayer { it.copy(skipIntros = on) } }
+            Toggle("Skip credits", "Jump past credits; at an episode's end, go to the next one", player.skipCredits) { on -> updatePlayer { it.copy(skipCredits = on) } }
+            Picker(
+                "Up next countdown",
+                PlayerPreferences.UP_NEXT_CHOICES.map { it to if (it == 0) "Off" else "$it seconds" },
+                player.upNextSeconds,
+            ) { seconds -> updatePlayer { it.copy(upNextSeconds = seconds) } }
+            Picker(
+                "When an episode ends",
+                listOf(EpisodeEndAction.PLAY_NEXT to "Play the next episode", EpisodeEndAction.RETURN_TO_SHOW to "Go back to the show"),
+                player.episodeEnd,
+            ) { action -> updatePlayer { it.copy(episodeEnd = action) } }
+
+            Header("Audio and subtitles")
+            val languages = listOf<String?>(null) + Languages.choices()
+            Picker(
+                "Audio language",
+                languages.map { it to (it?.let(Languages::displayName) ?: "The file's own (Plex's choice)") },
+                settings.preferredAudioLanguage,
+            ) { language -> scope.launch { container.settings.updatePlayback { it.copy(preferredAudioLanguage = language) } } }
+            Picker(
+                "Subtitles",
+                listOf(
+                    SubtitleMode.OFF to "Off",
+                    SubtitleMode.FORCED_ONLY to "Forced only",
+                    SubtitleMode.FOREIGN_AUDIO to "When the audio is in another language",
+                    SubtitleMode.ALWAYS to "Always",
+                ),
+                player.subtitleMode,
+            ) { mode -> updatePlayer { it.copy(subtitleMode = mode) } }
+            Picker(
+                "Subtitle language",
+                languages.map { it to (it?.let(Languages::displayName) ?: "This device's (${Languages.displayName(java.util.Locale.getDefault().language)})") },
+                settings.preferredSubtitleLanguage,
+            ) { language -> scope.launch { container.settings.updatePlayback { it.copy(preferredSubtitleLanguage = language) } } }
+            Picker("Subtitle size", SubtitleSize.entries.map { it to it.label }, player.subtitleSize) { size -> updatePlayer { it.copy(subtitleSize = size) } }
+            Picker("Subtitle colour", SubtitleColor.entries.map { it to it.label }, player.subtitleColor) { color -> updatePlayer { it.copy(subtitleColor = color) } }
+            Picker("Subtitle style", SubtitleEdge.entries.map { it to it.label }, player.subtitleEdge) { edge -> updatePlayer { it.copy(subtitleEdge = edge) } }
+            Text(
+                "A choice made in the player is kept for the rest of the show's episodes.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+
             Header("Dolby Vision")
             Choice(
                 "Automatic",
@@ -165,4 +231,55 @@ private fun Choice(title: String, subtitle: String, selected: Boolean, onSelect:
 @Composable
 private fun Info(title: String, value: String) {
     ListItem(headlineContent = { Text(title) }, supportingContent = { Text(value) })
+}
+
+@Composable
+private fun Toggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = { Text(subtitle) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
+        modifier = Modifier.clickable { onChange(!checked) },
+    )
+}
+
+/** A setting with a few values: shows the current one, picks in a dialog. */
+@Composable
+private fun <T> Picker(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = { Text(options.firstOrNull { it.first == selected }?.second ?: "") },
+        modifier = Modifier.clickable { open = true },
+    )
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(title) },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    items(options) { (value, label) ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .selectable(
+                                    selected = value == selected,
+                                    onClick = {
+                                        onSelect(value)
+                                        open = false
+                                    },
+                                    role = Role.RadioButton,
+                                )
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = value == selected, onClick = null)
+                            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 16.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
+        )
+    }
 }

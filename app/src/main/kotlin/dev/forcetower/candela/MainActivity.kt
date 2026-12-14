@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
      *   adb shell am start -n dev.forcetower.candela/.MainActivity \
      *     --es debugServerUrl http://127.0.0.1:32400 --es debugServerToken <token>  # manual connect
      *     --es debugOpen <ratingKey>                                               # open a detail page
+     *     --ez debugReportPlayback false     # don't send progress / watched to Plex (until restart)
      *
      * Manual connections only talk to the server itself, never to plex.tv.
      */
@@ -50,6 +51,7 @@ class MainActivity : ComponentActivity() {
         if (url != null && token != null) {
             container.appScope.launch { runCatching { container.session.connectManually(url, token) } }
         }
-        intent.getStringExtra("debugOpen")?.let { container.pendingOpen.value = it }
+        intent.getStringExtra("debugOpen")?.let { container.pendingOpen.value = PendingOpen.Detail(it) }
+        if (intent.hasExtra("debugReportPlayback")) container.reportPlayback = intent.getBooleanExtra("debugReportPlayback", true)
     }
 }

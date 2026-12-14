@@ -7,6 +7,7 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import dev.forcetower.candela.data.PlayerPreferences
 import dev.forcetower.candela.data.SessionRepository
 import dev.forcetower.candela.data.SettingsStore
 import dev.forcetower.candela.player.DeviceCapabilities
@@ -37,6 +38,9 @@ class AppContainer(val context: Context) {
     val playbackSettings: StateFlow<PlaybackSettings> =
         settings.playbackSettings.stateIn(appScope, SharingStarted.Eagerly, PlaybackSettings())
 
+    val playerPreferences: StateFlow<PlayerPreferences> =
+        settings.playerPreferences.stateIn(appScope, SharingStarted.Eagerly, PlayerPreferences())
+
     private var identity: PlexClientIdentity? = null
 
     suspend fun identity(): PlexClientIdentity = identity ?: PlexClientIdentity(
@@ -49,8 +53,17 @@ class AppContainer(val context: Context) {
 
     val session = SessionRepository(settings, http, ::identity, appScope)
 
-    /** An item to open once the library UI is ready (deep links / debug automation). */
-    val pendingOpen = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** Progress and watched state go to Plex (debug builds can turn it off for automated tests). */
+    @Volatile var reportPlayback = true
+
+    /** A page to open once the library UI is ready (the player returning to a show, debug automation). */
+    val pendingOpen = kotlinx.coroutines.flow.MutableStateFlow<PendingOpen?>(null)
+}
+
+sealed interface PendingOpen {
+    data class Detail(val ratingKey: String) : PendingOpen
+
+    data class Show(val ratingKey: String) : PendingOpen
 }
 
 class CandelaApplication : Application(), SingletonImageLoader.Factory {

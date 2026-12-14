@@ -12,6 +12,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import dev.forcetower.candela.PendingOpen
 import dev.forcetower.candela.appContainer
 import dev.forcetower.candela.data.SessionState
 import dev.forcetower.candela.plex.PlexMetadata
@@ -78,8 +79,13 @@ private fun LibraryNavHost(server: PlexServerClient) {
     val pendingOpen = LocalContext.current.appContainer.pendingOpen
     val pending by pendingOpen.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(pending) {
-        pending?.let {
-            backStack.add(Route.Detail(it))
+        val route = when (val p = pending) {
+            is PendingOpen.Detail -> Route.Detail(p.ratingKey)
+            is PendingOpen.Show -> Route.Show(p.ratingKey)
+            null -> null
+        }
+        if (route != null) {
+            if (backStack.lastOrNull() != route) backStack.add(route)
             pendingOpen.value = null
         }
     }

@@ -5,15 +5,18 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.forcetower.candela.player.DolbyAudioDecoder
 import dev.forcetower.candela.player.DolbyVisionMode
 import dev.forcetower.candela.player.PlaybackSettings
+import dev.forcetower.candela.player.TrackMemory
 import dev.forcetower.candela.plex.ServerConnection
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
 import java.util.UUID
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "candela")
@@ -38,7 +41,19 @@ class SettingsStore(private val context: Context) {
         val audioLanguage = stringPreferencesKey("audio_language")
         val subtitleLanguage = stringPreferencesKey("subtitle_language")
         val softwareFallback = booleanPreferencesKey("software_video_fallback")
+        val skipIntros = booleanPreferencesKey("skip_intros")
+        val skipCredits = booleanPreferencesKey("skip_credits")
+        val upNextSeconds = intPreferencesKey("up_next_seconds")
+        val episodeEnd = stringPreferencesKey("episode_end")
+        val subtitleMode = stringPreferencesKey("subtitle_mode")
+        val subtitleSize = stringPreferencesKey("subtitle_size")
+        val subtitleColor = stringPreferencesKey("subtitle_color")
+        val subtitleEdge = stringPreferencesKey("subtitle_edge")
+
+        fun tracks(key: String) = stringPreferencesKey("tracks:$key")
     }
+
+    private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun clientId(): String {
         context.dataStore.data.first()[Keys.clientId]?.let { return it }
@@ -75,6 +90,47 @@ class SettingsStore(private val context: Context) {
             softwareVideoFallback = p[Keys.softwareFallback] ?: true,
         )
     }
+
+    val playerPreferences: Flow<PlayerPreferences> = context.dataStore.data.map(::readPlayer)
+
+    private fun readPlayer(p: Preferences): PlayerPreferences {
+        val defaults = PlayerPreferences()
+        return PlayerPreferences(
+            skipIntros = p[Keys.skipIntros] ?: defaults.skipIntros,
+            skipCredits = p[Keys.skipCredits] ?: defaults.skipCredits,
+            upNextSeconds = p[Keys.upNextSeconds] ?: defaults.upNextSeconds,
+            episodeEnd = enumOr(p[Keys.episodeEnd], defaults.episodeEnd),
+            subtitleMode = enumOr(p[Keys.subtitleMode], defaults.subtitleMode),
+            subtitleSize = enumOr(p[Keys.subtitleSize], defaults.subtitleSize),
+            subtitleColor = enumOr(p[Keys.subtitleColor], defaults.subtitleColor),
+            subtitleEdge = enumOr(p[Keys.subtitleEdge], defaults.subtitleEdge),
+        )
+    }
+
+    suspend fun updatePlayer(transform: (PlayerPreferences) -> PlayerPreferences) {
+        context.dataStore.edit { p ->
+            val next = transform(readPlayer(p))
+            p[Keys.skipIntros] = next.skipIntros
+            p[Keys.skipCredits] = next.skipCredits
+            p[Keys.upNextSeconds] = next.upNextSeconds
+            p[Keys.episodeEnd] = next.episodeEnd.name
+            p[Keys.subtitleMode] = next.subtitleMode.name
+            p[Keys.subtitleSize] = next.subtitleSize.name
+            p[Keys.subtitleColor] = next.subtitleColor.name
+            p[Keys.subtitleEdge] = next.subtitleEdge.name
+        }
+    }
+
+    /** Audio / subtitle choices kept for a show or movie ([key] includes the server). */
+    suspend fun trackMemory(key: String): TrackMemory? =
+        context.dataStore.data.first()[Keys.tracks(key)]?.let { runCatching { json.decodeFromString<TrackMemory>(it) }.getOrNull() }
+
+    suspend fun saveTrackMemory(key: String, memory: TrackMemory) {
+        context.dataStore.edit { it[Keys.tracks(key)] = json.encodeToString(memory) }
+    }
+
+    private inline fun <reified T : Enum<T>> enumOr(name: String?, default: T): T =
+        name?.let { runCatching { enumValueOf<T>(it) }.getOrNull() } ?: default
 
     suspend fun saveAccount(account: Account?) {
         context.dataStore.edit { p ->

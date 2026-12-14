@@ -1,6 +1,10 @@
 package dev.forcetower.candela.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -8,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +38,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,6 +53,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -58,7 +67,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import coil3.compose.AsyncImage
 import dev.forcetower.candela.player.dovi.DolbyVisionSession
 import dev.forcetower.candela.ui.MediaInfo
 import kotlinx.coroutines.delay
@@ -75,6 +87,10 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
     val exo = vm.player.exoPlayer
     val ui by vm.ui.collectAsStateWithLifecycle()
     val tracks by vm.tracks.collectAsStateWithLifecycle()
+    val prompts by vm.prompts.collectAsStateWithLifecycle()
+    val preferences by vm.preferences.collectAsStateWithLifecycle()
+    val closeRequested by vm.closeRequested.collectAsStateWithLifecycle()
+    LaunchedEffect(closeRequested) { if (closeRequested) onBack() }
 
     var controlsVisible by remember { mutableStateOf(true) }
     var showInfo by remember { mutableStateOf(false) }
@@ -134,7 +150,7 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 )
             },
     ) {
-        VideoSurface(vm.player, controlsVisible, Modifier.fillMaxSize())
+        VideoSurface(vm.player, controlsVisible, preferences, Modifier.fillMaxSize())
 
         if (buffering && ui.error == null) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = Color.White)
@@ -172,6 +188,17 @@ fun PlayerScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 onTracks = { showTracks = true },
             )
         }
+
+        PromptLayer(
+            prompts = prompts,
+            controlsVisible = controlsVisible,
+            onSkip = {
+                vm.skipMarker()
+                touch()
+            },
+            onPlayNext = vm::playNext,
+            onCancelUpNext = vm::cancelUpNext,
+        )
 
         AnimatedVisibility(showTracks, enter = fadeIn(), exit = fadeOut()) {
             TrackPanel(
@@ -403,4 +430,105 @@ private fun TrackRow(option: TrackOption, onClick: () -> Unit) {
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable(onClick = onClick),
     )
+}
+
+/** Skip intro / credits, up next, and short notices. Shown with or without the controls. */
+@Composable
+private fun BoxScope.PromptLayer(
+    prompts: PlayerPrompts,
+    controlsVisible: Boolean,
+    onSkip: () -> Unit,
+    onPlayNext: () -> Unit,
+    onCancelUpNext: () -> Unit,
+) {
+    // Above the seek bar while the controls are up.
+    val bottom by animateDpAsState(if (controlsVisible) 88.dp else 28.dp, label = "prompt-offset")
+    Column(
+        Modifier
+            .align(Alignment.BottomEnd)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(end = 24.dp, bottom = bottom),
+        horizontalAlignment = Alignment.End,
+    ) {
+        // Keep the last value so exit animations still have content.
+        var lastSkip by remember { mutableStateOf(prompts.skip) }
+        if (prompts.skip != null) lastSkip = prompts.skip
+        AnimatedVisibility(
+            prompts.skip != null && prompts.upNext == null,
+            enter = fadeIn() + slideInHorizontally { it / 2 },
+            exit = fadeOut() + slideOutHorizontally { it / 2 },
+        ) {
+            Button(
+                onClick = onSkip,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.Black.copy(alpha = 0.7f), contentColor = Color.White),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+            ) {
+                Text(lastSkip?.label.orEmpty())
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Default.SkipNext, null, Modifier.size(18.dp))
+            }
+        }
+        var lastUpNext by remember { mutableStateOf(prompts.upNext) }
+        if (prompts.upNext != null) lastUpNext = prompts.upNext
+        AnimatedVisibility(
+            prompts.upNext != null,
+            enter = fadeIn() + slideInHorizontally { it / 2 },
+            exit = fadeOut() + slideOutHorizontally { it / 2 },
+        ) {
+            lastUpNext?.let { UpNextCard(it, onPlayNext, onCancelUpNext) }
+        }
+    }
+
+    var lastMessage by remember { mutableStateOf(prompts.message) }
+    if (prompts.message != null) lastMessage = prompts.message
+    AnimatedVisibility(
+        prompts.message != null,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 72.dp),
+    ) {
+        Surface(color = Color.Black.copy(alpha = 0.75f), contentColor = Color.White, shape = RoundedCornerShape(50)) {
+            Text(lastMessage.orEmpty(), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun UpNextCard(prompt: UpNextPrompt, onPlayNext: () -> Unit, onCancel: () -> Unit) {
+    Surface(
+        color = Color.Black.copy(alpha = 0.82f),
+        contentColor = Color.White,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+        modifier = Modifier.width(440.dp),
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            AsyncImage(
+                model = prompt.imageUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .width(168.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White.copy(alpha = 0.08f)),
+            )
+            Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                Text("Up next", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(prompt.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                prompt.detail?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f), maxLines = 1)
+                }
+                Spacer(Modifier.size(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = onPlayNext) {
+                        Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (prompt.secondsLeft > 0) "Play in ${prompt.secondsLeft}" else "Play")
+                    }
+                    TextButton(onClick = onCancel, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text("Cancel") }
+                }
+            }
+        }
+    }
 }
