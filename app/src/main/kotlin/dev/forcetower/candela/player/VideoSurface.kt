@@ -31,7 +31,6 @@ import androidx.media3.ui.SubtitleView
 import dev.forcetower.candela.data.PlayerPreferences
 import dev.forcetower.candela.data.SubtitleEdge
 import dev.forcetower.candela.data.VideoZoom
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -77,6 +76,9 @@ fun VideoSurface(
         val screenWidth = constraints.maxWidth.toFloat()
         val screenHeight = constraints.maxHeight.toFloat()
         val (pictureWidth, pictureHeight) = pictureSize(zoom, aspect, screenWidth, screenHeight)
+        // Subtitles don't zoom: they're laid out over the picture as "fit" shows it, so their size
+        // and position are the same in every mode (and bitmap subtitles keep their shape).
+        val (subtitleWidth, subtitleHeight) = pictureSize(VideoZoom.FIT, aspect, screenWidth, screenHeight)
         val density = LocalDensity.current
         // Overflowing the screen (fill / fit width / fit height) is centred and cropped by the window.
         Box(
@@ -113,7 +115,6 @@ fun VideoSurface(
                 )
             }
         }
-        // Subtitles stay inside the part of the picture that's on screen.
         AndroidView(
             factory = { context ->
                 SubtitleView(context).apply {
@@ -127,10 +128,7 @@ fun VideoSurface(
                 view.setBottomPaddingFraction(if (controlsVisible) 0.16f else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
             },
             onRelease = { subtitleView = null },
-            modifier = Modifier.size(
-                with(density) { min(pictureWidth, screenWidth).toDp() },
-                with(density) { min(pictureHeight, screenHeight).toDp() },
-            ),
+            modifier = Modifier.size(with(density) { subtitleWidth.toDp() }, with(density) { subtitleHeight.toDp() }),
         )
     }
 }
