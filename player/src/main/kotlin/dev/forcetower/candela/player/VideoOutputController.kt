@@ -64,6 +64,11 @@ class VideoOutputController(private val player: ExoPlayer, private val dolbyVisi
     }
 
     fun setDisplaySurface(surface: Surface?, width: Int, height: Int) {
+        if (surface != null && surface === displaySurface) {
+            // The same view resized (zoom modes): only the GPU path's viewport changes.
+            onDisplaySizeChanged(width, height)
+            return
+        }
         displaySurface = surface
         this.width = width
         this.height = height

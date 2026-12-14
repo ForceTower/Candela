@@ -26,8 +26,11 @@ Built with Kotlin, Jetpack Compose and Material 3 on top of Media3 (ExoPlayer).
   after a seek), an up next countdown over the final credits, and audio / subtitle choices kept
   for the whole show and matched across episodes. Otherwise tracks follow your languages, then
   Atmos / DTS:X, then lossless; subtitles can come on only when the audio is in another language.
-- **Picture-in-picture**, a media session for headset and Bluetooth buttons, subtitle size /
-  colour / style settings, and search.
+- **Zoom modes**: fit, fit width (fills the screen with 16:9 files that carry a widescreen film's
+  bars), fit height, fill and stretch. Tap the zoom button for the next one, long-press for the
+  list, or pinch; kept per show.
+- **Picture-in-picture** (whose next button plays the next episode), a media session for headset
+  and Bluetooth buttons, subtitle size / colour / style settings, and search.
 
 ## Modules
 

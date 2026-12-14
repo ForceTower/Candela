@@ -34,6 +34,15 @@ enum class SubtitleEdge(val label: String) {
     BOX("Box"),
 }
 
+/** How the picture is sized on the screen. */
+enum class VideoZoom(val label: String, val description: String) {
+    FIT("Fit", "The whole picture"),
+    FIT_WIDTH("Fit width", "As wide as the screen; trims the top and bottom"),
+    FIT_HEIGHT("Fit height", "As tall as the screen; trims the sides"),
+    FILL("Fill", "No bars; trims what doesn't fit"),
+    STRETCH("Stretch", "No bars; changes the picture's shape"),
+}
+
 /** Player behaviour that lives in the app (the player module only knows decoding settings). */
 data class PlayerPreferences(
     /** Jump past an intro when playback runs into it (never after a seek into it). */
@@ -47,6 +56,8 @@ data class PlayerPreferences(
     val subtitleSize: SubtitleSize = SubtitleSize.NORMAL,
     val subtitleColor: SubtitleColor = SubtitleColor.WHITE,
     val subtitleEdge: SubtitleEdge = SubtitleEdge.OUTLINE,
+    /** Zoom for shows and movies without one picked in the player. */
+    val defaultZoom: VideoZoom = VideoZoom.FIT,
 ) {
     companion object {
         val UP_NEXT_CHOICES = listOf(0, 5, 10, 20)

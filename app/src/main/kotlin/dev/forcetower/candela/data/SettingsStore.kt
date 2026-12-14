@@ -49,6 +49,7 @@ class SettingsStore(private val context: Context) {
         val subtitleSize = stringPreferencesKey("subtitle_size")
         val subtitleColor = stringPreferencesKey("subtitle_color")
         val subtitleEdge = stringPreferencesKey("subtitle_edge")
+        val defaultZoom = stringPreferencesKey("default_zoom")
 
         fun tracks(key: String) = stringPreferencesKey("$TRACKS_PREFIX$key")
     }
@@ -108,6 +109,7 @@ class SettingsStore(private val context: Context) {
             subtitleSize = enumOr(p[Keys.subtitleSize], defaults.subtitleSize),
             subtitleColor = enumOr(p[Keys.subtitleColor], defaults.subtitleColor),
             subtitleEdge = enumOr(p[Keys.subtitleEdge], defaults.subtitleEdge),
+            defaultZoom = enumOr(p[Keys.defaultZoom], defaults.defaultZoom),
         )
     }
 
@@ -122,6 +124,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.subtitleSize] = next.subtitleSize.name
             p[Keys.subtitleColor] = next.subtitleColor.name
             p[Keys.subtitleEdge] = next.subtitleEdge.name
+            p[Keys.defaultZoom] = next.defaultZoom.name
         }
     }
 
@@ -135,6 +138,10 @@ class SettingsStore(private val context: Context) {
 
     /** How many shows and movies have remembered track choices. */
     val trackMemoryCount: Flow<Int> = context.dataStore.data.map { p -> p.asMap().keys.count { it.name.startsWith(TRACKS_PREFIX) } }
+
+    suspend fun forgetTrackMemory(key: String) {
+        context.dataStore.edit { it.remove(Keys.tracks(key)) }
+    }
 
     suspend fun clearTrackMemory() {
         context.dataStore.edit { p -> p.asMap().keys.filter { it.name.startsWith(TRACKS_PREFIX) }.forEach { p.remove(it) } }

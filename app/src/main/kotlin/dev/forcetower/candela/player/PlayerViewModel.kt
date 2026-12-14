@@ -19,6 +19,7 @@ import dev.forcetower.candela.PendingOpen
 import dev.forcetower.candela.data.EpisodeEndAction
 import dev.forcetower.candela.data.PlayerPreferences
 import dev.forcetower.candela.data.SessionState
+import dev.forcetower.candela.data.VideoZoom
 import dev.forcetower.candela.player.dovi.DolbyVisionSession
 import dev.forcetower.candela.plex.PlexMarker
 import dev.forcetower.candela.plex.PlexMetadata
@@ -97,7 +98,9 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
      * Lets the system see and control playback: picture-in-picture shows its play / pause
      * buttons from it, and headset / Bluetooth buttons reach the player.
      */
-    private val mediaSession = MediaSession.Builder(container.context, player.exoPlayer)
+    private val sessionPlayer = SessionPlayer(player.exoPlayer).apply { onNext = { playNext() } }
+
+    private val mediaSession = MediaSession.Builder(container.context, sessionPlayer)
         .setId("candela-player")
         .setSessionActivity(
             PendingIntent.getActivity(
@@ -121,6 +124,12 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
 
     /** Set when playback is over and the player should close. */
     val closeRequested = mutableCloseRequested.asStateFlow()
+
+    private val mutableZoom = MutableStateFlow(preferences.value.defaultZoom)
+
+    /** How the picture is sized: the show's / movie's pick, else the default from settings. */
+    val zoom = mutableZoom.asStateFlow()
+    private var messageJob: Job? = null
 
     private var source: PlaybackSource = initialSource
     private var loadJob: Job? = null
@@ -149,7 +158,6 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
     private var upNextShown = false
     private var upNextPlayedMs = 0L
     private var startingNext = false
-    private var messageUntil = 0L
 
     private val listener = object : Player.Listener {
         override fun onTracksChanged(tracks: Tracks) {
@@ -207,7 +215,8 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
         upNextShown = false
         upNextPlayedMs = 0L
         startingNext = false
-        messageUntil = 0L
+        sessionPlayer.hasNext = false
+        mutableZoom.value = preferences.value.defaultZoom
         mutablePrompts.value = PlayerPrompts()
         mutableTracks.value = TrackMenu()
         player.exoPlayer.trackSelectionParameters = player.exoPlayer.trackSelectionParameters.buildUpon()
@@ -246,6 +255,7 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
             if (isEpisode && meta.grandparentRatingKey != null) "show:${meta.grandparentRatingKey}" else "item:${meta.ratingKey}"
         memoryKey = key
         memory = runCatching { container.settings.trackMemory(key) }.getOrNull()
+        memory?.zoom?.let { mutableZoom.value = it }
         val settings = container.playbackSettings.value
         val audio = TrackPlanner.pickAudio(selectedPart.streams, settings.preferredAudioLanguage, memory)
         val subtitle = TrackPlanner.pickSubtitle(
@@ -282,7 +292,12 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
                 },
             ),
         )
-        if (isEpisode) nextJob = launch { next = runCatching { server.nextEpisode(meta) }.getOrNull() }
+        if (isEpisode) {
+            nextJob = launch {
+                next = runCatching { server.nextEpisode(meta) }.getOrNull()
+                sessionPlayer.hasNext = next != null
+            }
+        }
         startTicker()
     }
 
@@ -301,20 +316,33 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
 
     /** Keeps a pick for the show's other episodes (or the movie's next play). */
     private fun remember(option: TrackOption, type: Int) {
-        val key = memoryKey ?: return
-        val current = memory ?: TrackMemory()
-        val updated = when (type) {
-            C.TRACK_TYPE_AUDIO -> current.copy(audio = TrackChoice.of(option.stream ?: return))
+        when (type) {
+            C.TRACK_TYPE_AUDIO -> {
+                val stream = option.stream ?: return
+                updateMemory { it.copy(audio = TrackChoice.of(stream)) }
+            }
             C.TRACK_TYPE_TEXT ->
                 if (option.group == null) {
-                    current.copy(subtitle = null, subtitlesOff = true)
+                    updateMemory { it.copy(subtitle = null, subtitlesOff = true) }
                 } else {
-                    current.copy(subtitle = TrackChoice.of(option.stream ?: return), subtitlesOff = false)
+                    val stream = option.stream ?: return
+                    updateMemory { it.copy(subtitle = TrackChoice.of(stream), subtitlesOff = false) }
                 }
-            else -> return
         }
+    }
+
+    private fun updateMemory(transform: (TrackMemory) -> TrackMemory) {
+        val key = memoryKey ?: return
+        val updated = transform(memory ?: TrackMemory())
         memory = updated
         container.appScope.launch { runCatching { container.settings.saveTrackMemory(key, updated) } }
+    }
+
+    /** Changes the zoom (kept for the show or movie) and says which one it is. */
+    fun setZoom(zoom: VideoZoom) {
+        mutableZoom.value = zoom
+        updateMemory { it.copy(zoom = zoom) }
+        showMessage(zoom.label)
     }
 
     /** Starts the item with the planned audio and subtitles once the player knows its tracks. */
@@ -413,10 +441,6 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
         val now = SystemClock.elapsedRealtime()
         val sinceLastTick = now - lastTickAt
         lastTickAt = now
-        if (messageUntil != 0L && now > messageUntil) {
-            messageUntil = 0L
-            mutablePrompts.update { it.copy(message = null) }
-        }
         val exo = player.exoPlayer
         val item = item ?: return
         val state = exo.playbackState
@@ -428,7 +452,7 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
         if (exo.isPlaying && upNextShown) upNextPlayedMs += sinceLastTick
         updateMarkers(ms, duration, prefs)
         updateUpNext(ms, duration, prefs)
-        if (ms >= min((duration * 0.9).toLong(), creditsStart(duration))) markWatched()
+        if (ms >= watchedPoint(duration)) markWatched()
         previousMs = ms
     }
 
@@ -488,6 +512,9 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
     private fun finalCredits(duration: Long): PlexMarker? =
         markers.filter { it.isCredits && (it.final || it.endTimeOffset >= duration - 10_000) }.maxByOrNull { it.startTimeOffset }
 
+    /** Past here an item counts as watched: 90%, or the final credits if they start earlier. */
+    private fun watchedPoint(duration: Long): Long = min((duration * 0.9).toLong(), creditsStart(duration))
+
     /** Where the final credits start: the marker, else the last 30 seconds. */
     private fun creditsStart(duration: Long): Long = finalCredits(duration)?.startTimeOffset ?: (duration - 30_000)
 
@@ -532,7 +559,9 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
         val next = next ?: return
         if (startingNext) return
         startingNext = true
-        markWatched()
+        // Skipping ahead (picture-in-picture, a headset) mid-episode doesn't make it watched.
+        val duration = player.exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: item?.duration
+        if (duration != null && player.exoPlayer.currentPosition >= watchedPoint(duration)) markWatched()
         val offset = next.viewOffset?.takeIf { offset -> !next.isWatched && next.duration?.let { offset < it * 0.95 } != false } ?: 0L
         open(PlaybackSource.Plex(next.ratingKey, 0, offset))
     }
@@ -554,8 +583,12 @@ class PlayerViewModel(private val container: AppContainer, initialSource: Playba
     }
 
     private fun showMessage(text: String) {
-        messageUntil = SystemClock.elapsedRealtime() + 2_500
+        messageJob?.cancel()
         mutablePrompts.update { it.copy(message = text) }
+        messageJob = viewModelScope.launch {
+            delay(2_500)
+            mutablePrompts.update { it.copy(message = null) }
+        }
     }
 
     private fun report(state: PlexServerClient.PlaybackState) {

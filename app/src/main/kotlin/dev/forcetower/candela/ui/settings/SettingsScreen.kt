@@ -50,6 +50,7 @@ import dev.forcetower.candela.data.SubtitleColor
 import dev.forcetower.candela.data.SubtitleEdge
 import dev.forcetower.candela.data.SubtitleMode
 import dev.forcetower.candela.data.SubtitleSize
+import dev.forcetower.candela.data.VideoZoom
 import dev.forcetower.candela.player.Languages
 import dev.forcetower.candela.ui.LocalServer
 import kotlinx.coroutines.launch
@@ -96,6 +97,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                 player.episodeEnd,
             ) { action -> updatePlayer { it.copy(episodeEnd = action) } }
 
+            Picker("Zoom", VideoZoom.entries.map { it to it.label }, player.defaultZoom) { zoom -> updatePlayer { it.copy(defaultZoom = zoom) } }
+
             Header("Audio and subtitles")
             val languages = listOf<String?>(null) + Languages.choices()
             Picker(
@@ -123,7 +126,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             Picker("Subtitle style", SubtitleEdge.entries.map { it to it.label }, player.subtitleEdge) { edge -> updatePlayer { it.copy(subtitleEdge = edge) } }
             val remembered by container.settings.trackMemoryCount.collectAsStateWithLifecycle(0)
             ListItem(
-                headlineContent = { Text("Forget audio and subtitle choices") },
+                headlineContent = { Text("Forget audio, subtitle and zoom choices") },
                 supportingContent = {
                     Text(
                         when (remembered) {
@@ -136,7 +139,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 modifier = Modifier.clickable(enabled = remembered > 0) { scope.launch { container.settings.clearTrackMemory() } },
             )
             Text(
-                "A choice made in the player is kept for the rest of the show's episodes.",
+                "Audio, subtitles and zoom picked in the player are kept for the rest of the show's episodes.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

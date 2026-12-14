@@ -3,8 +3,10 @@ package dev.forcetower.candela.player
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -16,6 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.viewinterop.AndroidView
@@ -26,6 +30,9 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
 import dev.forcetower.candela.data.PlayerPreferences
 import dev.forcetower.candela.data.SubtitleEdge
+import dev.forcetower.candela.data.VideoZoom
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * The video picture and its subtitles. The SurfaceView's surface is handed to the player's
@@ -33,12 +40,16 @@ import dev.forcetower.candela.data.SubtitleEdge
  * frames through the Dolby Vision profile 5 GPU path. Subtitles are drawn by Media3's
  * SubtitleView over the picture (at SDR brightness, even over HDR video), in the style from
  * settings; ASS keeps its own styles and PGS / VobSub are pictures.
+ *
+ * [zoom] sizes the picture: the SurfaceView may be laid out larger than the screen (centred) and
+ * the window crops it, like ExoPlayer's AspectRatioFrameLayout zoom mode.
  */
 @Composable
 fun VideoSurface(
     player: CandelaPlayer,
     controlsVisible: Boolean,
     style: PlayerPreferences,
+    zoom: VideoZoom,
     modifier: Modifier = Modifier,
     onVideoBounds: (android.graphics.Rect) -> Unit = {},
 ) {
@@ -62,12 +73,17 @@ fun VideoSurface(
         onDispose { exo.removeListener(listener) }
     }
 
-    Box(modifier, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+        val screenWidth = constraints.maxWidth.toFloat()
+        val screenHeight = constraints.maxHeight.toFloat()
+        val (pictureWidth, pictureHeight) = pictureSize(zoom, aspect, screenWidth, screenHeight)
+        val density = LocalDensity.current
+        // Overflowing the screen (fill / fit width / fit height) is centred and cropped by the window.
         Box(
             Modifier
-                .aspectRatio(aspect)
+                .requiredSize(with(density) { pictureWidth.toDp() }, with(density) { pictureHeight.toDp() })
                 .onGloballyPositioned { coordinates ->
-                    // Where the picture is, for the picture-in-picture animation.
+                    // The visible part of the picture, for the picture-in-picture animation.
                     val b = coordinates.boundsInWindow()
                     onVideoBounds(android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt()))
                 },
@@ -96,22 +112,54 @@ fun VideoSurface(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            AndroidView(
-                factory = { context ->
-                    SubtitleView(context).apply {
-                        subtitleView = this
-                        setCues(exo.currentCues.cues)
-                    }
-                },
-                update = { view ->
-                    view.setStyle(captionStyle(style))
-                    view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * style.subtitleSize.scale)
-                    view.setBottomPaddingFraction(if (controlsVisible) 0.16f else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
-                },
-                onRelease = { subtitleView = null },
-                modifier = Modifier.fillMaxSize(),
-            )
         }
+        // Subtitles stay inside the part of the picture that's on screen.
+        AndroidView(
+            factory = { context ->
+                SubtitleView(context).apply {
+                    subtitleView = this
+                    setCues(exo.currentCues.cues)
+                }
+            },
+            update = { view ->
+                view.setStyle(captionStyle(style))
+                view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * style.subtitleSize.scale)
+                view.setBottomPaddingFraction(if (controlsVisible) 0.16f else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
+            },
+            onRelease = { subtitleView = null },
+            modifier = Modifier.size(
+                with(density) { min(pictureWidth, screenWidth).toDp() },
+                with(density) { min(pictureHeight, screenHeight).toDp() },
+            ),
+        )
+    }
+}
+
+/**
+ * The zoom a tap on the zoom button moves to: the next mode that looks different for this video
+ * on this screen (for 16:9 on a phone, fill is fit width and fit height is fit, so the cycle is
+ * fit → fit width → stretch).
+ */
+internal fun nextZoom(current: VideoZoom, aspect: Float, screenWidth: Float, screenHeight: Float): VideoZoom {
+    val modes = VideoZoom.entries
+    if (aspect <= 0f || screenWidth <= 0f || screenHeight <= 0f) return modes[(current.ordinal + 1) % modes.size]
+    fun looks(zoom: VideoZoom) = pictureSize(zoom, aspect, screenWidth, screenHeight).let { (w, h) -> w.roundToInt() to h.roundToInt() }
+    val distinct = modes.distinctBy(::looks)
+    val index = distinct.indexOfFirst { looks(it) == looks(current) }
+    return distinct[(index + 1) % distinct.size]
+}
+
+/** The picture's size in pixels for [zoom], given its aspect ratio and the screen. */
+internal fun pictureSize(zoom: VideoZoom, aspect: Float, screenWidth: Float, screenHeight: Float): Pair<Float, Float> {
+    val widthLimited = screenWidth to screenWidth / aspect
+    val heightLimited = screenHeight * aspect to screenHeight
+    val screenIsWider = screenWidth / screenHeight > aspect
+    return when (zoom) {
+        VideoZoom.FIT -> if (screenIsWider) heightLimited else widthLimited
+        VideoZoom.FILL -> if (screenIsWider) widthLimited else heightLimited
+        VideoZoom.FIT_WIDTH -> widthLimited
+        VideoZoom.FIT_HEIGHT -> heightLimited
+        VideoZoom.STRETCH -> screenWidth to screenHeight
     }
 }
 

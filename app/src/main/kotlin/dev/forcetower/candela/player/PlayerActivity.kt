@@ -54,6 +54,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyDebugExtras(intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
@@ -87,9 +88,22 @@ class PlayerActivity : ComponentActivity() {
         super.onNewIntent(intent)
         // singleTask: a new item replaces the current one. The media session's intent (no item)
         // only brings the player back.
+        applyDebugExtras(intent)
         val source = sourceFrom(intent) ?: return
         setIntent(intent)
         viewModel.open(source)
+    }
+
+    /**
+     * Debug builds: `--ez debugReportPlayback false` keeps automated test runs out of the
+     * server's watch history. Read on every launch: a singleTask player always gets its intent,
+     * unlike `am start` of an already running MainActivity (extras don't count in intent
+     * equality, so the existing task is just brought to the front).
+     */
+    private fun applyDebugExtras(intent: Intent) {
+        if (dev.forcetower.candela.BuildConfig.DEBUG && intent.hasExtra("debugReportPlayback")) {
+            appContainer.reportPlayback = intent.getBooleanExtra("debugReportPlayback", true)
+        }
     }
 
     override fun onUserLeaveHint() {

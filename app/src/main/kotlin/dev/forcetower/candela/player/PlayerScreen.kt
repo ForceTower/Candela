@@ -8,7 +8,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +38,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Info
@@ -53,6 +60,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
@@ -71,6 +80,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,6 +90,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
+import dev.forcetower.candela.data.VideoZoom
 import dev.forcetower.candela.player.dovi.DolbyVisionSession
 import dev.forcetower.candela.ui.MediaInfo
 import kotlinx.coroutines.delay
@@ -95,11 +108,14 @@ fun PlayerScreen(
     val prompts by vm.prompts.collectAsStateWithLifecycle()
     val preferences by vm.preferences.collectAsStateWithLifecycle()
     val closeRequested by vm.closeRequested.collectAsStateWithLifecycle()
+    val zoom by vm.zoom.collectAsStateWithLifecycle()
     LaunchedEffect(closeRequested) { if (closeRequested) onBack() }
 
     var controlsVisible by remember { mutableStateOf(true) }
     var showInfo by remember { mutableStateOf(false) }
     var showTracks by remember { mutableStateOf(false) }
+    var zoomMenuOpen by remember { mutableStateOf(false) }
+    var screenSize by remember { mutableStateOf(IntSize.Zero) }
     var isPlaying by remember { mutableStateOf(exo.isPlaying) }
     var buffering by remember { mutableStateOf(true) }
     var position by remember { mutableLongStateOf(0L) }
@@ -128,8 +144,9 @@ fun PlayerScreen(
         }
     }
     // Auto-hide controls while playing.
-    LaunchedEffect(controlsVisible, isPlaying, lastInteraction, showTracks) {
-        if (controlsVisible && isPlaying && !showTracks) {
+    LaunchedEffect(controlsVisible, isPlaying, lastInteraction, showTracks, zoomMenuOpen) {
+        // Not while a panel or menu is open: hiding the controls would take it away.
+        if (controlsVisible && isPlaying && !showTracks && !zoomMenuOpen) {
             delay(4_000)
             controlsVisible = false
         }
@@ -142,6 +159,7 @@ fun PlayerScreen(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .onSizeChanged { screenSize = it }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
@@ -153,9 +171,40 @@ fun PlayerScreen(
                         touch()
                     },
                 )
+            }
+            .pointerInput(Unit) {
+                // Pinch out to fill the screen, in to see the whole picture.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var scale = 1f
+                    var decided = false
+                    do {
+                        val event = awaitPointerEvent()
+                        if (event.changes.count { it.pressed } >= 2) {
+                            scale *= event.calculateZoom()
+                            if (!decided && scale > 1.15f) {
+                                vm.setZoom(VideoZoom.FILL)
+                                decided = true
+                            } else if (!decided && scale < 0.87f) {
+                                vm.setZoom(VideoZoom.FIT)
+                                decided = true
+                            }
+                            // Keeps the fingers from also counting as a tap.
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
             },
     ) {
-        VideoSurface(vm.player, controlsVisible && !inPictureInPicture, preferences, Modifier.fillMaxSize(), onVideoBounds)
+        VideoSurface(
+            vm.player,
+            controlsVisible && !inPictureInPicture,
+            preferences,
+            // The picture-in-picture window has the video's shape: show all of it.
+            if (inPictureInPicture) VideoZoom.FIT else zoom,
+            Modifier.fillMaxSize(),
+            onVideoBounds,
+        )
         // Picture-in-picture: only the picture and its subtitles (the system draws the controls).
         if (inPictureInPicture) return@Box
 
@@ -193,6 +242,19 @@ fun PlayerScreen(
                     touch()
                 },
                 onTracks = { showTracks = true },
+                zoom = zoom,
+                zoomMenuOpen = zoomMenuOpen,
+                onZoomMenuOpen = {
+                    zoomMenuOpen = it
+                    touch()
+                },
+                onZoom = { vm.setZoom(it) },
+                onNextZoom = {
+                    val video = exo.videoSize
+                    val aspect = if (video.height > 0) video.width * video.pixelWidthHeightRatio / video.height else 0f
+                    vm.setZoom(nextZoom(zoom, aspect, screenSize.width.toFloat(), screenSize.height.toFloat()))
+                    touch()
+                },
             )
         }
 
@@ -257,6 +319,11 @@ private fun Controls(
     onSeek: (Long) -> Unit,
     onInfo: () -> Unit,
     onTracks: () -> Unit,
+    zoom: VideoZoom,
+    zoomMenuOpen: Boolean,
+    onZoomMenuOpen: (Boolean) -> Unit,
+    onZoom: (VideoZoom) -> Unit,
+    onNextZoom: () -> Unit,
 ) {
     Box(
         Modifier
@@ -272,6 +339,7 @@ private fun Controls(
                     Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            ZoomButton(zoom, zoomMenuOpen, onZoomMenuOpen, onNextZoom, onZoom)
             IconButton(onClick = onTracks) { Icon(Icons.Default.Subtitles, "Audio and subtitles", tint = Color.White) }
             IconButton(onClick = onInfo) { Icon(Icons.Default.Info, "Playback info", tint = Color.White) }
         }
@@ -535,6 +603,55 @@ private fun UpNextCard(prompt: UpNextPrompt, onPlayNext: () -> Unit, onCancel: (
                     }
                     TextButton(onClick = onCancel, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text("Cancel") }
                 }
+            }
+        }
+    }
+}
+
+/** Tap: the next zoom mode. Long press: all of them. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ZoomButton(
+    zoom: VideoZoom,
+    open: Boolean,
+    onOpen: (Boolean) -> Unit,
+    onNext: () -> Unit,
+    onZoom: (VideoZoom) -> Unit,
+) {
+    Box {
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    onClickLabel = "Next zoom mode",
+                    onLongClickLabel = "Choose a zoom mode",
+                    onLongClick = { onOpen(true) },
+                    onClick = onNext,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Default.AspectRatio, "Zoom: ${zoom.label}", tint = Color.White)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { onOpen(false) }) {
+            VideoZoom.entries.forEach { mode ->
+                DropdownMenuItem(
+                    text = {
+                        Column(Modifier.widthIn(max = 300.dp)) {
+                            Text(mode.label, style = MaterialTheme.typography.bodyLarge)
+                            Text(mode.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    trailingIcon = if (mode == zoom) {
+                        { Icon(Icons.Default.Check, "Selected", tint = MaterialTheme.colorScheme.primary) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        onOpen(false)
+                        onZoom(mode)
+                    },
+                )
             }
         }
     }

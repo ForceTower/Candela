@@ -86,12 +86,13 @@ data class TrackChoice(
     }
 }
 
-/** The audio and subtitles last picked for a show (all its episodes) or a movie. */
+/** The audio, subtitles and zoom last picked for a show (all its episodes) or a movie. */
 @Serializable
 data class TrackMemory(
     val audio: TrackChoice? = null,
     val subtitle: TrackChoice? = null,
     val subtitlesOff: Boolean = false,
+    val zoom: dev.forcetower.candela.data.VideoZoom? = null,
 )
 
 /** Chooses the audio and subtitle tracks a Plex item starts with. */
