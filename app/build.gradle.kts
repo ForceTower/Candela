@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -6,6 +8,15 @@ plugins {
 
 kotlin {
     jvmToolchain(21)
+}
+
+/**
+ * Release signing from keystore.properties in the project root (git-ignored):
+ * storeFile (relative to the project root), storePassword, keyAlias, keyPassword.
+ * Without it, release builds are signed with the debug key so anyone can build from source.
+ */
+val releaseKeystore = rootProject.file("keystore.properties").takeIf { it.isFile }?.let { file ->
+    Properties().apply { file.inputStream().use { load(it) } }
 }
 
 android {
@@ -21,11 +32,35 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = rootProject.file(releaseKeystore.getProperty("storeFile"))
+                storePassword = releaseKeystore.getProperty("storePassword")
+                keyAlias = releaseKeystore.getProperty("keyAlias")
+                keyPassword = releaseKeystore.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            // Installs next to a release build: dev.forcetower.candela.debug, shown as "Candela (D)"
+            // (src/debug/res).
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            // -Pcandela.minifyDebug=true shrinks the debug build with the release R8 rules, to try
+            // them on a device with the debug hooks (see AGENTS.md).
+            if (providers.gradleProperty("candela.minifyDebug").orNull == "true") {
+                isMinifyEnabled = true
+                proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            }
+        }
         release {
-            // Personal / build-from-source app: release builds are signed with the debug key.
-            signingConfig = signingConfigs.getByName("debug")
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

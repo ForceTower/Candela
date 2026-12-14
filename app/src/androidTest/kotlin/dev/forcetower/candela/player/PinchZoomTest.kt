@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
  * picture. Needs the app connected to a server and an item:
  *
  *   adb shell am instrument -w -e class dev.forcetower.candela.player.PinchZoomTest \
- *     -e ratingKey <key> dev.forcetower.candela.test/androidx.test.runner.AndroidJUnitRunner
+ *     -e ratingKey <key> dev.forcetower.candela.debug.test/androidx.test.runner.AndroidJUnitRunner
  *
  * Install with installDebugAndroidTest (connectedAndroidTest would uninstall the app and its
  * sign-in afterwards). Nothing is reported to the server, and the item's remembered choices are

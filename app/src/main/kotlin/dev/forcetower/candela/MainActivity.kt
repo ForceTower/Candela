@@ -34,14 +34,17 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Debug builds only: drive the app from adb for automated testing and screenshots.
+     * Debug builds only (package dev.forcetower.candela.debug): drive the app from adb for automated
+     * testing and screenshots. See AGENTS.md.
      *
-     *   adb shell am start -n dev.forcetower.candela/.MainActivity \
+     *   adb shell am start -n dev.forcetower.candela.debug/dev.forcetower.candela.MainActivity \
      *     --es debugServerUrl http://127.0.0.1:32400 --es debugServerToken <token>  # manual connect
      *     --es debugOpen <ratingKey>                                               # open a detail page
      *     --ez debugReportPlayback false     # don't send progress / watched to Plex (until restart)
      *
-     * Manual connections only talk to the server itself, never to plex.tv.
+     * Manual connections only talk to the server itself, never to plex.tv. When MainActivity is
+     * already running, `am start` may only bring it to the front and drop these extras; the
+     * player takes debugReportPlayback on every launch.
      */
     private fun handleDebugIntent(intent: android.content.Intent?) {
         if (!BuildConfig.DEBUG || intent == null) return

@@ -48,9 +48,27 @@ Requires JDK 21, the Android SDK (compile SDK 37) with NDK 28 and CMake 3.30, pl
 `bash`.
 
 ```sh
-./gradlew :app:assembleDebug
-./gradlew test            # JVM unit tests
+./gradlew :app:assembleDebug     # dev.forcetower.candela.debug, "Candela (D)"
+./gradlew :app:assembleRelease   # dev.forcetower.candela, shrunk with R8
+./gradlew test                   # JVM unit tests
 ```
+
+Debug builds install next to release builds. Release builds are signed with the key described
+in `keystore.properties` in the project root (git-ignored):
+
+```properties
+storeFile=signing/candela-release.jks
+storePassword=...
+keyAlias=candela
+keyPassword=...
+```
+
+Create a key with `keytool -genkeypair -keystore signing/candela-release.jks -storetype PKCS12
+-alias candela -keyalg RSA -keysize 4096 -validity 10000`. Without `keystore.properties`, release
+builds are signed with the debug key. Keep a backup of the keystore and its password: Android only
+updates an installed app with the key that signed it.
+
+Working on the code (debug hooks, device testing, diagnostics): see [AGENTS.md](AGENTS.md).
 
 The first build fetches FFmpeg (a pinned commit of master) and builds it for armeabi-v7a,
 arm64-v8a, x86 and x86_64 (`scripts/build-ffmpeg.sh`, a few minutes). Master is used because

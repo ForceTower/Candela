@@ -9,3 +9,9 @@
 -keep, includedescriptorclasses class androidx.media3.decoder.ffmpeg.FfmpegAudioDecoder {
   private java.nio.ByteBuffer growOutputBuffer(androidx.media3.decoder.SimpleDecoderOutputBuffer, int);
 }
+
+# Candela's video decoder: its native functions are bound by JNI name
+# (Java_dev_forcetower_candela_ffmpeg_FfmpegVideoDecoder_*), so class and method names stay.
+-keep,includedescriptorclasses class dev.forcetower.candela.ffmpeg.** {
+    native <methods>;
+}

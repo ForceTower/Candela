@@ -1,0 +1,4 @@
+<resources>
+    <!-- Debug builds install as dev.forcetower.candela.debug next to the release build. -->
+    <string name="app_name">Candela (D)</string>
+</resources>

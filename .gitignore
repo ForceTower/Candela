@@ -14,3 +14,10 @@ device-tests.local.json
 
 # FFmpeg sources and build output (scripts/build-ffmpeg.sh)
 ffmpeg/src/main/jni/ffmpeg/
+
+# Release signing: the keystore and its password / alias (see README "Release builds").
+# Back these up somewhere safe: a lost key means installed release builds can't be updated.
+keystore.properties
+signing/
+*.jks
+*.keystore
