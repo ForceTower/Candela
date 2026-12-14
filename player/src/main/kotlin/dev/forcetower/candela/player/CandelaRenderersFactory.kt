@@ -2,7 +2,6 @@ package dev.forcetower.candela.player
 
 import android.content.Context
 import android.os.Handler
-import androidx.media3.decoder.ffmpeg.ExperimentalFfmpegVideoRenderer
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
@@ -11,12 +10,13 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.VideoRendererEventListener
+import dev.forcetower.candela.ffmpeg.FfmpegVideoRenderer
 import dev.forcetower.candela.player.audio.AudioCodecSelector
 
 /**
  * Renderer setup:
  * - Video: device MediaCodec decoders first, then FFmpeg software decoding as a fallback for
- *   streams the hardware rejects (e.g. 10-bit H.264).
+ *   streams the hardware rejects (MPEG-2, VC-1, 10-bit H.264).
  * - Audio: device MediaCodec decoders filtered by [AudioCodecSelector], then FFmpeg (TrueHD,
  *   DTS / DTS-HD MA, AC-3 / E-AC-3, ...), bundled in the app so no codec pack is ever needed.
  */
@@ -52,7 +52,7 @@ class CandelaRenderersFactory(
             out,
         )
         if (settings().softwareVideoFallback) {
-            out += ExperimentalFfmpegVideoRenderer(
+            out += FfmpegVideoRenderer(
                 allowedVideoJoiningTimeMs,
                 eventHandler,
                 eventListener,

@@ -14,8 +14,10 @@ Built with Kotlin, Jetpack Compose and Material 3 on top of Media3 (ExoPlayer).
   Phones such as the Galaxy S24 Ultra and Pixel 9 Pro XL support HDR10+ but not Dolby Vision.
 - **Capability-aware audio.** Each device gets the decoder that yields the most channels:
   e.g. Samsung's Dolby decoder renders E-AC-3 Atmos to 7.1.4, while devices without an Atmos
-  decoder use FFmpeg. TrueHD and DTS (including DTS-HD MA) are decoded with FFmpeg, bundled in
-  the app.
+  decoder use FFmpeg. TrueHD, DTS and DTS-HD MA are decoded by the bundled FFmpeg, and DTS:X
+  keeps its height channels (7.1.4).
+- **Software video fallback.** MPEG-1/2, VC-1, MPEG-4 Part 2 and 10-bit H.264 (which phone
+  hardware rejects) are decoded by FFmpeg and drawn straight into the video surface.
 
 ## Modules
 
@@ -23,14 +25,31 @@ Built with Kotlin, Jetpack Compose and Material 3 on top of Media3 (ExoPlayer).
 |---|---|
 | `dovi` | Pure Kotlin: Dolby Vision RPU parser (port of FFmpeg's), HDR10+ writer, access unit converter |
 | `plex` | Pure Kotlin: Plex sign-in, server discovery and library API client |
+| `ffmpeg` | FFmpeg decoders for Media3: audio (from Media3's decoder_ffmpeg) and Candela's software video decoder |
 | `player` | Media3 integration: renderers, decoder policy, Dolby Vision conversion, diagnostics |
 | `app` | Jetpack Compose + Material 3 UI |
 
 ## Building
 
-Requires JDK 21 and the Android SDK (compile SDK 37).
+Requires JDK 21, the Android SDK (compile SDK 37) with NDK 28 and CMake 3.30, plus `git` and
+`bash`.
 
 ```sh
 ./gradlew :app:assembleDebug
 ./gradlew test            # JVM unit tests
 ```
+
+The first build fetches FFmpeg (a pinned commit of master) and builds it for armeabi-v7a,
+arm64-v8a, x86 and x86_64 (`scripts/build-ffmpeg.sh`, a few minutes). Master is used because
+released versions decode DTS:X only as its 7.1 bed.
+
+## Device tests
+
+`scripts/device-tests.sh` plays real files from a Plex server on every connected device,
+headless (offscreen surface, muted), and reports decoders, audio output layout, frame rate and
+the Dolby Vision conversion. See the script header for its arguments.
+
+## Licenses
+
+Candela's code is not yet licensed. It bundles FFmpeg (LGPL 2.1+, built without GPL parts) and
+code from AndroidX Media3 (Apache 2.0).

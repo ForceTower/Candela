@@ -28,7 +28,7 @@ dependencies {
     api(libs.media3.exoplayer)
     api(libs.media3.datasource.okhttp)
     api(libs.kotlinx.coroutines.android)
-    implementation(libs.media3.ffmpeg.decoder)
+    implementation(project(":ffmpeg"))
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
