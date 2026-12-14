@@ -80,7 +80,9 @@ released versions decode DTS:X only as its 7.1 bed.
 headless (offscreen surface, muted), and reports decoders, audio output layout, frame rate and
 the Dolby Vision conversion. See the script header for its arguments.
 
-## Licenses
+## License
 
-Candela's code is not yet licensed. It bundles FFmpeg (LGPL 2.1+, built without GPL parts) and
-code from AndroidX Media3 (Apache 2.0).
+Candela is free software under the [GNU General Public License v3.0](LICENSE).
+
+It bundles FFmpeg (LGPL 2.1+, built without GPL parts) and code from AndroidX Media3
+(Apache 2.0), which keep their own licenses.
