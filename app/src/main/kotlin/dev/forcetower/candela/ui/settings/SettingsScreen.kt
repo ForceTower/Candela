@@ -1,5 +1,9 @@
 package dev.forcetower.candela.ui.settings
 
+import dev.forcetower.candela.ui.components.listPadding
+import dev.forcetower.candela.ui.components.FadingTopAppBar
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
 import android.view.Display
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -66,18 +70,20 @@ fun SettingsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
+            FadingTopAppBar(
                 title = { Text("Settings") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             )
         },
     ) { padding ->
+        // Scrolls under the bars: the padding is inside the scrolling content.
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(listPadding(padding)),
         ) {
             fun updatePlayer(transform: (PlayerPreferences) -> PlayerPreferences) {
                 scope.launch { container.settings.updatePlayer(transform) }

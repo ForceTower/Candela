@@ -1,5 +1,9 @@
 package dev.forcetower.candela.ui.servers
 
+import dev.forcetower.candela.ui.components.listPadding
+import dev.forcetower.candela.ui.components.FadingTopAppBar
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -76,8 +80,9 @@ fun ServerPickerScreen() {
     val vm = containerViewModel { ServerPickerViewModel(it.session) }
     val ui by vm.ui.collectAsStateWithLifecycle()
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
+            FadingTopAppBar(
                 title = { Text("Choose a server") },
                 actions = {
                     IconButton(onClick = { vm.signOut() }) { Icon(Icons.AutoMirrored.Filled.Logout, "Sign out") }
@@ -92,7 +97,7 @@ fun ServerPickerScreen() {
                 if (servers.value.isEmpty()) {
                     ErrorState("No Plex Media Servers on this account.", Modifier.padding(padding), onRetry = { vm.load() })
                 } else {
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding(padding)) {
                         items(servers.value, key = { it.clientIdentifier }) { server ->
                             val failed = server.clientIdentifier in ui.failed
                             ListItem(

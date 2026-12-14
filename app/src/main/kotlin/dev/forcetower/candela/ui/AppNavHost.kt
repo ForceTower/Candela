@@ -70,7 +70,10 @@ private fun LibraryNavHost(server: PlexServerClient) {
         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
     }
 
+    val previews = LocalContext.current.appContainer.previews
+
     fun open(item: PlexMetadata) {
+        previews.put(item)
         backStack.add(
             when (item.type) {
                 "show" -> Route.Show(item.ratingKey)
@@ -100,7 +103,11 @@ private fun LibraryNavHost(server: PlexServerClient) {
         entryDecorators = listOf(
             rememberSaveableStateHolderNavEntryDecorator(),
             rememberViewModelStoreNavEntryDecorator(),
+            Motion.rememberScreenDecorator(),
         ),
+        transitionSpec = Motion.forward(),
+        popTransitionSpec = Motion.back(),
+        predictivePopTransitionSpec = Motion.predictiveBack(),
         entryProvider = entryProvider {
             entry<Route.Home> {
                 HomeScreen(
@@ -121,14 +128,17 @@ private fun LibraryNavHost(server: PlexServerClient) {
             }
             entry<Route.Show> { route ->
                 ShowScreen(
-                    vm = containerViewModel(key = "show-${route.ratingKey}") { ShowViewModel(server, route.ratingKey) },
-                    onOpenEpisode = { backStack.add(Route.Detail(it.ratingKey)) },
+                    vm = containerViewModel(key = "show-${route.ratingKey}") { ShowViewModel(server, route.ratingKey, previews[route.ratingKey]) },
+                    onOpenEpisode = {
+                        previews.put(it)
+                        backStack.add(Route.Detail(it.ratingKey))
+                    },
                     onBack = { back() },
                 )
             }
             entry<Route.Detail> { route ->
                 DetailScreen(
-                    vm = containerViewModel(key = "detail-${route.ratingKey}") { DetailViewModel(server, route.ratingKey) },
+                    vm = containerViewModel(key = "detail-${route.ratingKey}") { DetailViewModel(server, route.ratingKey, previews[route.ratingKey]) },
                     onBack = { back() },
                 )
             }

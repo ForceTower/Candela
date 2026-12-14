@@ -53,6 +53,9 @@ class AppContainer(val context: Context) {
 
     val session = SessionRepository(settings, http, ::identity, appScope)
 
+    /** What lists showed of an item, for the page that opens it. */
+    val previews = dev.forcetower.candela.data.PreviewCache()
+
     /** Progress and watched state go to Plex (debug builds can turn it off for automated tests). */
     @Volatile var reportPlayback = true
 

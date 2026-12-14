@@ -172,6 +172,7 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, action: (@Compos
     Row(
         modifier
             .fillMaxWidth()
+            .safeHorizontalPadding()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -183,7 +184,7 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, action: (@Compos
 @Composable
 fun <T> HorizontalRow(items: List<T>, key: (T) -> Any, content: @Composable (T) -> Unit) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
+        contentPadding = rowPadding(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(items, key = key) { content(it) }

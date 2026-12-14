@@ -1,5 +1,9 @@
 package dev.forcetower.candela.ui.search
 
+import dev.forcetower.candela.ui.components.listPadding
+import dev.forcetower.candela.ui.components.FadingTopAppBar
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -113,8 +117,9 @@ fun SearchScreen(vm: SearchViewModel, onOpenItem: (PlexMetadata) -> Unit, onBack
     LaunchedEffect(Unit) { focus.requestFocus() }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
+            FadingTopAppBar(
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 title = {
                     TextField(
@@ -144,7 +149,7 @@ fun SearchScreen(vm: SearchViewModel, onOpenItem: (PlexMetadata) -> Unit, onBack
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 108.dp),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = 24.dp),
+            contentPadding = listPadding(padding, horizontal = 16.dp, top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

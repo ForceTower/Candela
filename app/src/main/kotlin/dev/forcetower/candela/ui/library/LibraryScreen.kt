@@ -1,5 +1,9 @@
 package dev.forcetower.candela.ui.library
 
+import dev.forcetower.candela.ui.components.listPadding
+import dev.forcetower.candela.ui.components.FadingTopAppBar
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -95,8 +99,9 @@ fun LibraryScreen(title: String, vm: LibraryViewModel, onOpenItem: (PlexMetadata
     LaunchedEffect(nearEnd, ui.canLoadMore) { if (nearEnd && ui.canLoadMore) vm.loadMore() }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
+            FadingTopAppBar(
                 title = { Text(title) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             )
@@ -109,7 +114,7 @@ fun LibraryScreen(title: String, vm: LibraryViewModel, onOpenItem: (PlexMetadata
                 columns = GridCells.Adaptive(minSize = 108.dp),
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = 24.dp),
+                contentPadding = listPadding(padding, horizontal = 16.dp, top = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

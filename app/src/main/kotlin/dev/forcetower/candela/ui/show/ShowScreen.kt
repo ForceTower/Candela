@@ -1,5 +1,15 @@
 package dev.forcetower.candela.ui.show
 
+import dev.forcetower.candela.ui.components.rowPadding
+import androidx.compose.foundation.layout.asPaddingValues
+import dev.forcetower.candela.ui.components.safeHorizontalPadding
+import dev.forcetower.candela.ui.components.PageChrome
+import dev.forcetower.candela.ui.components.heroHeight
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -61,8 +70,11 @@ data class ShowContent(
     val episodes: Loadable<List<PlexMetadata>>,
 )
 
-class ShowViewModel(private val server: PlexServerClient, private val ratingKey: String) : ViewModel() {
-    private val mutableContent = MutableStateFlow<Loadable<ShowContent>>(Loadable.Loading)
+/** [preview]: the show as the list that opened it showed it, drawn until the full show arrives. */
+class ShowViewModel(private val server: PlexServerClient, private val ratingKey: String, preview: PlexMetadata? = null) : ViewModel() {
+    private val mutableContent = MutableStateFlow<Loadable<ShowContent>>(
+        preview?.let { Loadable.Data(ShowContent(it, emptyList(), null, Loadable.Loading)) } ?: Loadable.Loading,
+    )
     val content = mutableContent.asStateFlow()
 
     init {
@@ -70,7 +82,7 @@ class ShowViewModel(private val server: PlexServerClient, private val ratingKey:
     }
 
     fun load() = viewModelScope.launch {
-        mutableContent.value = Loadable.Loading
+        if (mutableContent.value !is Loadable.Data) mutableContent.value = Loadable.Loading
         runCatching {
             val show = server.metadata(ratingKey) ?: error("Show not found")
             val seasons = server.children(ratingKey).filter { it.type == "season" }
@@ -106,46 +118,48 @@ fun ShowScreen(vm: ShowViewModel, onOpenEpisode: (PlexMetadata) -> Unit, onBack:
         is Loadable.Error -> ErrorState(state.message, onRetry = { vm.load() })
         is Loadable.Data -> {
             val c = state.value
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-                item(key = "hero") { ShowHeader(c.show, server, onBack) }
-                item(key = "seasons") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(c.seasons, key = { it.ratingKey }) { season ->
-                            FilterChip(
-                                selected = season.ratingKey == c.selectedSeason?.ratingKey,
-                                onClick = { vm.selectSeason(season) },
-                                label = { Text(season.title) },
-                            )
+            // Runs under the navigation bar; the last episode rests clear of it.
+            val bottomInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
+            Box(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 32.dp)) {
+                    item(key = "hero") { ShowHeader(c.show, server) }
+                    item(key = "seasons") {
+                        LazyRow(
+                            contentPadding = rowPadding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(c.seasons, key = { it.ratingKey }) { season ->
+                                FilterChip(
+                                    selected = season.ratingKey == c.selectedSeason?.ratingKey,
+                                    onClick = { vm.selectSeason(season) },
+                                    label = { Text(season.title) },
+                                )
+                            }
+                        }
+                    }
+                    when (val episodes = c.episodes) {
+                        Loadable.Loading -> item(key = "loading") {
+                            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        }
+                        is Loadable.Error -> item(key = "error") { ErrorState(episodes.message) }
+                        is Loadable.Data -> items(episodes.value, key = { it.ratingKey }) { episode ->
+                            EpisodeRow(episode, server) { onOpenEpisode(episode) }
                         }
                     }
                 }
-                when (val episodes = c.episodes) {
-                    Loadable.Loading -> item(key = "loading") {
-                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    }
-                    is Loadable.Error -> item(key = "error") { ErrorState(episodes.message) }
-                    is Loadable.Data -> items(episodes.value, key = { it.ratingKey }) { episode ->
-                        EpisodeRow(episode, server) { onOpenEpisode(episode) }
-                    }
-                }
+                PageChrome(onBack)
             }
         }
     }
 }
 
 @Composable
-private fun ShowHeader(show: PlexMetadata, server: PlexServerClient, onBack: () -> Unit) {
+private fun ShowHeader(show: PlexMetadata, server: PlexServerClient) {
     val background = MaterialTheme.colorScheme.background
-    Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f)) {
+    Box(Modifier.fillMaxWidth().height(heroHeight())) {
         Artwork(server.imageUrl(show.art ?: show.thumb, 1280, 800), Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(scrimBrush(background)))
-        FilledTonalIconButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-        }
-        Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).safeHorizontalPadding().padding(16.dp)) {
             Text(show.title, style = MaterialTheme.typography.headlineMedium)
             Text(
                 listOfNotNull(show.year?.toString(), show.contentRating, show.childCount?.let { "$it seasons" }).joinToString(" · "),
@@ -161,7 +175,7 @@ private fun ShowHeader(show: PlexMetadata, server: PlexServerClient, onBack: () 
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 4,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.safeHorizontalPadding().padding(horizontal = 16.dp),
         )
     }
 }
@@ -172,6 +186,7 @@ private fun EpisodeRow(episode: PlexMetadata, server: PlexServerClient, onClick:
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
+            .safeHorizontalPadding()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

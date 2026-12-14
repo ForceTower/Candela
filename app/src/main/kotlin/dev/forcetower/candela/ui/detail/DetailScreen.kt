@@ -1,5 +1,13 @@
 package dev.forcetower.candela.ui.detail
 
+import dev.forcetower.candela.ui.components.safeHorizontalPadding
+import dev.forcetower.candela.ui.components.PageChrome
+import dev.forcetower.candela.ui.components.heroHeight
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +23,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,12 +75,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-class DetailViewModel(private val server: PlexServerClient, private val ratingKey: String) : ViewModel() {
-    private val mutableItem = MutableStateFlow<Loadable<PlexMetadata>>(Loadable.Loading)
+/** [preview]: the item as the list that opened it showed it, drawn until the full item arrives. */
+class DetailViewModel(private val server: PlexServerClient, private val ratingKey: String, preview: PlexMetadata? = null) : ViewModel() {
+    private val mutableItem = MutableStateFlow<Loadable<PlexMetadata>>(preview?.let { Loadable.Data(it) } ?: Loadable.Loading)
     val item = mutableItem.asStateFlow()
 
-    fun load(showSpinner: Boolean = true) = viewModelScope.launch {
-        if (showSpinner || mutableItem.value !is Loadable.Data) mutableItem.value = Loadable.Loading
+    fun load() = viewModelScope.launch {
+        // Keep what's on screen (the preview, or the item before a refresh) while loading.
+        if (mutableItem.value !is Loadable.Data) mutableItem.value = Loadable.Loading
         mutableItem.value = runCatching { server.metadata(ratingKey) ?: error("Item not found") }
             .fold({ Loadable.Data(it) }, { if (mutableItem.value is Loadable.Data) mutableItem.value else Loadable.Error(it.userMessage()) })
     }
@@ -89,11 +98,7 @@ fun DetailScreen(vm: DetailViewModel, onBack: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Refresh on every resume so the resume point reflects what was just watched.
     LaunchedEffect(Unit) {
-        var first = true
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            vm.load(showSpinner = first)
-            first = false
-        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { vm.load() }
     }
 
     when (val s = state) {
@@ -106,96 +111,96 @@ fun DetailScreen(vm: DetailViewModel, onBack: () -> Unit) {
             val background = MaterialTheme.colorScheme.background
             val isEpisode = item.type == "episode"
 
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding(),
-            ) {
-                Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f)) {
-                    Artwork(server.imageUrl(if (isEpisode) item.thumb ?: item.art else item.art ?: item.thumb, 1280, 800), Modifier.fillMaxSize())
-                    Box(Modifier.fillMaxSize().background(scrimBrush(background)))
-                    FilledTonalIconButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+            Box(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding(),
+                ) {
+                    Box(Modifier.fillMaxWidth().height(heroHeight())) {
+                        Artwork(server.imageUrl(if (isEpisode) item.thumb ?: item.art else item.art ?: item.thumb, 1280, 800), Modifier.fillMaxSize())
+                        Box(Modifier.fillMaxSize().background(scrimBrush(background)))
                     }
-                }
-                Row(Modifier.padding(horizontal = 16.dp).offset(y = (-56).dp)) {
-                    if (!isEpisode) {
-                        Artwork(
-                            server.imageUrl(item.thumb, 300, 450),
-                            Modifier.width(110.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)),
-                        )
-                        Spacer(Modifier.width(16.dp))
-                    }
-                    Column(Modifier.weight(1f).align(Alignment.Bottom)) {
-                        if (isEpisode && item.grandparentTitle != null) {
-                            Text(item.grandparentTitle!!, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                    Row(Modifier.safeHorizontalPadding().padding(horizontal = 16.dp).offset(y = (-56).dp)) {
+                        if (!isEpisode) {
+                            Artwork(
+                                server.imageUrl(item.thumb, 300, 450),
+                                Modifier.width(110.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)),
+                            )
+                            Spacer(Modifier.width(16.dp))
                         }
-                        Text(item.title, style = MaterialTheme.typography.headlineSmall)
-                        Text(
-                            listOfNotNull(
-                                if (isEpisode) item.subtitle else item.year?.toString(),
-                                MediaInfo.duration(media?.duration ?: item.duration),
-                                item.contentRating,
-                            ).joinToString(" · "),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                Column(Modifier.padding(horizontal = 16.dp).offset(y = (-40).dp)) {
-                    if (media != null) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            MediaInfo.badges(media, capabilities).forEach { BadgeChip(it) }
+                        Column(Modifier.weight(1f).align(Alignment.Bottom)) {
+                            if (isEpisode && item.grandparentTitle != null) {
+                                Text(item.grandparentTitle!!, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Text(item.title, style = MaterialTheme.typography.headlineSmall)
+                            Text(
+                                listOfNotNull(
+                                    if (isEpisode) item.subtitle else item.year?.toString(),
+                                    MediaInfo.duration(media?.duration ?: item.duration),
+                                    item.contentRating,
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        Spacer(Modifier.height(16.dp))
                     }
 
-                    val offset = item.viewOffset ?: 0L
-                    val canResume = offset > 0 && (item.duration ?: 0L) > 0
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { PlayerActivity.start(context, item.ratingKey, mediaIndex, if (canResume) offset else 0L) },
-                            enabled = media != null,
-                        ) {
-                            Icon(Icons.Default.PlayArrow, null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (canResume) "Resume ${MediaInfo.timestamp(offset)}" else "Play")
+                    Column(Modifier.safeHorizontalPadding().padding(horizontal = 16.dp).offset(y = (-40).dp)) {
+                        if (media != null) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                MediaInfo.badges(media, capabilities).forEach { BadgeChip(it) }
+                            }
+                            Spacer(Modifier.height(16.dp))
                         }
-                        if (canResume) {
-                            OutlinedButton(onClick = { PlayerActivity.start(context, item.ratingKey, mediaIndex, 0L) }) {
-                                Icon(Icons.Default.Replay, null)
+
+                        val offset = item.viewOffset ?: 0L
+                        val canResume = offset > 0 && (item.duration ?: 0L) > 0
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { PlayerActivity.start(context, item.ratingKey, mediaIndex, if (canResume) offset else 0L) },
+                                enabled = media != null,
+                            ) {
+                                Icon(Icons.Default.PlayArrow, null)
                                 Spacer(Modifier.width(6.dp))
-                                Text("From start")
+                                Text(if (canResume) "Resume ${MediaInfo.timestamp(offset)}" else "Play")
+                            }
+                            if (canResume) {
+                                OutlinedButton(onClick = { PlayerActivity.start(context, item.ratingKey, mediaIndex, 0L) }) {
+                                    Icon(Icons.Default.Replay, null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("From start")
+                                }
                             }
                         }
-                    }
 
-                    if (item.media.size > 1) {
-                        Spacer(Modifier.height(16.dp))
-                        Text("Version", style = MaterialTheme.typography.titleSmall)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item.media.forEachIndexed { index, m ->
-                                FilterChip(
-                                    selected = index == mediaIndex,
-                                    onClick = { mediaIndex = index },
-                                    label = { Text(versionLabel(m)) },
-                                )
+                        if (item.media.size > 1) {
+                            Spacer(Modifier.height(16.dp))
+                            Text("Version", style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                item.media.forEachIndexed { index, m ->
+                                    FilterChip(
+                                        selected = index == mediaIndex,
+                                        onClick = { mediaIndex = index },
+                                        label = { Text(versionLabel(m)) },
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    item.summary?.takeIf { it.isNotBlank() }?.let {
-                        Spacer(Modifier.height(16.dp))
-                        Text(it, style = MaterialTheme.typography.bodyMedium)
-                    }
+                        item.summary?.takeIf { it.isNotBlank() }?.let {
+                            Spacer(Modifier.height(16.dp))
+                            Text(it, style = MaterialTheme.typography.bodyMedium)
+                        }
 
-                    if (media != null) {
-                        Spacer(Modifier.height(24.dp))
-                        TechnicalDetails(media)
+                        if (media != null) {
+                            Spacer(Modifier.height(24.dp))
+                            TechnicalDetails(media)
+                        }
                     }
                 }
+                PageChrome(onBack)
             }
         }
     }

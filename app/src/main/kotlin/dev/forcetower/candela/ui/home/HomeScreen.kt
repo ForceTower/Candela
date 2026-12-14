@@ -1,5 +1,12 @@
 package dev.forcetower.candela.ui.home
 
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import dev.forcetower.candela.ui.components.rowPadding
+import dev.forcetower.candela.ui.components.FadingTopAppBar
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -111,8 +118,9 @@ fun HomeScreen(
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
+            FadingTopAppBar(
                 title = {
                     Text("Candela")
                 },
@@ -128,12 +136,29 @@ fun HomeScreen(
         when (val state = content) {
             Loadable.Loading -> LoadingState(Modifier.padding(padding))
             is Loadable.Error -> ErrorState(state.message, Modifier.padding(padding), onRetry = { vm.load() })
-            is Loadable.Data -> PullToRefreshBox(
-                isRefreshing = refreshing,
-                onRefresh = { vm.refresh() },
-                modifier = Modifier.padding(padding),
-            ) {
-                HomeContentList(state.value, server, onOpenItem, onOpenLibrary)
+            is Loadable.Data -> {
+                // The list runs under the bars; only the refresh indicator sits below the top bar.
+                val refreshState = rememberPullToRefreshState()
+                PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = { vm.refresh() },
+                    state = refreshState,
+                    indicator = {
+                        PullToRefreshDefaults.Indicator(
+                            state = refreshState,
+                            isRefreshing = refreshing,
+                            modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()),
+                        )
+                    },
+                ) {
+                    HomeContentList(
+                        state.value,
+                        server,
+                        PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp),
+                        onOpenItem,
+                        onOpenLibrary,
+                    )
+                }
             }
         }
     }
@@ -143,13 +168,16 @@ fun HomeScreen(
 private fun HomeContentList(
     content: HomeContent,
     server: PlexServerClient,
+    contentPadding: PaddingValues,
     onOpenItem: (PlexMetadata) -> Unit,
     onOpenLibrary: (PlexDirectory) -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    // Rows and headers keep clear of the display cutout themselves (rowPadding / SectionHeader),
+    // so carousels can scroll edge to edge.
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item(key = "libraries") {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                contentPadding = rowPadding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(content.sections, key = { it.key }) { section ->
@@ -189,7 +217,20 @@ private fun HomeContentList(
                         width = 120.dp,
                         watched = item.isWatched,
                         onClick = {
-                            if (isEpisode && showKey != null) onOpenItem(PlexMetadata(ratingKey = showKey, type = "show")) else onOpenItem(item)
+                            if (isEpisode && showKey != null) {
+                                // The episode's show, with what the episode knows about it for the page's header.
+                                onOpenItem(
+                                    PlexMetadata(
+                                        ratingKey = showKey,
+                                        type = "show",
+                                        title = item.grandparentTitle.orEmpty(),
+                                        thumb = item.grandparentThumb,
+                                        art = item.grandparentArt,
+                                    ),
+                                )
+                            } else {
+                                onOpenItem(item)
+                            }
                         },
                     )
                 }
