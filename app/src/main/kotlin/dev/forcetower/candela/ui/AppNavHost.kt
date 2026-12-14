@@ -24,6 +24,8 @@ import dev.forcetower.candela.ui.home.HomeScreen
 import dev.forcetower.candela.ui.home.HomeViewModel
 import dev.forcetower.candela.ui.library.LibraryScreen
 import dev.forcetower.candela.ui.library.LibraryViewModel
+import dev.forcetower.candela.ui.search.SearchScreen
+import dev.forcetower.candela.ui.search.SearchViewModel
 import dev.forcetower.candela.ui.servers.ServerPickerScreen
 import dev.forcetower.candela.ui.settings.SettingsScreen
 import dev.forcetower.candela.ui.show.ShowScreen
@@ -41,6 +43,8 @@ sealed interface Route : NavKey {
     @Serializable data class Detail(val ratingKey: String) : Route
 
     @Serializable data object Settings : Route
+
+    @Serializable data object Search : Route
 }
 
 @Composable
@@ -104,6 +108,7 @@ private fun LibraryNavHost(server: PlexServerClient) {
                     onOpenItem = ::open,
                     onOpenLibrary = { backStack.add(Route.Library(it.key, it.title)) },
                     onOpenSettings = { backStack.add(Route.Settings) },
+                    onOpenSearch = { backStack.add(Route.Search) },
                 )
             }
             entry<Route.Library> { route ->
@@ -128,6 +133,13 @@ private fun LibraryNavHost(server: PlexServerClient) {
                 )
             }
             entry<Route.Settings> { SettingsScreen(onBack = { back() }) }
+            entry<Route.Search> {
+                SearchScreen(
+                    vm = containerViewModel(key = "search") { SearchViewModel(server) },
+                    onOpenItem = ::open,
+                    onBack = { back() },
+                )
+            }
         },
     )
 }

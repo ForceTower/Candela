@@ -12,12 +12,22 @@ Built with Kotlin, Jetpack Compose and Material 3 on top of Media3 (ExoPlayer).
   frame is parsed, its per-shot brightness metadata (level 1) is converted into HDR10+
   (SMPTE ST 2094-40) dynamic metadata, and the result is played on the regular HEVC decoder.
   Phones such as the Galaxy S24 Ultra and Pixel 9 Pro XL support HDR10+ but not Dolby Vision.
+- **Dolby Vision profile 5 on the GPU.** Profile 5 (IPTPQc2, as used by streaming services) has
+  no HDR10 base layer, so it can't be converted like 7 and 8. Each frame is reconstructed on the
+  GPU with its own RPU (reshaping curves, IPT → LMS → BT.2020 RGB, following libplacebo) and
+  presented as HDR10.
 - **Capability-aware audio.** Each device gets the decoder that yields the most channels:
   e.g. Samsung's Dolby decoder renders E-AC-3 Atmos to 7.1.4, while devices without an Atmos
   decoder use FFmpeg. TrueHD, DTS and DTS-HD MA are decoded by the bundled FFmpeg, and DTS:X
   keeps its height channels (7.1.4).
 - **Software video fallback.** MPEG-1/2, VC-1, MPEG-4 Part 2 and 10-bit H.264 (which phone
   hardware rejects) are decoded by FFmpeg and drawn straight into the video surface.
+- **Watching shows.** Skip intro / credits from Plex's markers (optionally automatic, never
+  after a seek), an up next countdown over the final credits, and audio / subtitle choices kept
+  for the whole show and matched across episodes. Otherwise tracks follow your languages, then
+  Atmos / DTS:X, then lossless; subtitles can come on only when the audio is in another language.
+- **Picture-in-picture**, a media session for headset and Bluetooth buttons, subtitle size /
+  colour / style settings, and search.
 
 ## Modules
 

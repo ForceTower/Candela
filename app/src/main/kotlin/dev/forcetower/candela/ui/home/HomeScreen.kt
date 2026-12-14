@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -101,6 +102,7 @@ fun HomeScreen(
     onOpenItem: (PlexMetadata) -> Unit,
     onOpenLibrary: (PlexDirectory) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSearch: () -> Unit,
 ) {
     val server = LocalServer.current
     val content by vm.content.collectAsStateWithLifecycle()
@@ -116,6 +118,7 @@ fun HomeScreen(
                 },
                 actions = {
                     Text(server.connection.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(onClick = onOpenSearch) { Icon(Icons.Default.Search, "Search") }
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "Settings") }
                 },
                 scrollBehavior = scrollBehavior,
